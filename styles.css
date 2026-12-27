@@ -1637,3 +1637,18 @@ body.document-modal-open {
     margin-right: 0;
   }
 }
+
+
+/* New Mission cover: use the supplied artwork at its native aspect ratio. */
+.mission-preview--image {
+  aspect-ratio: 938 / 578;
+  padding: 0;
+  background: #000;
+}
+
+.mission-preview--image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
