@@ -15,6 +15,13 @@ const SUPPORT_ADDRESS = "vought.international.tm@gmail.com";
 
 const SESSION_KEY = "voughtVaultSession";
 const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
+const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress";
+const FONZI_CODE = "VGT-FNZ-4798";
+const SUBJECT_CODE = "VGT-SHN-2108";
+const SECRET_NOTE_DISPLAY_NAME = "--. ..- .. / .- -. .... / -.. --- / -.. .- -. --. / --. .... . -";
+// Forward slashes are not valid in file names on common desktop operating systems.
+// Use a visually similar division slash in the actual downloaded filename.
+const SECRET_NOTE_DOWNLOAD_NAME = "--. ..- .. ∕ .- -. .... ∕ -.. --- ∕ -.. .- -. --. ∕ --. .... . -";
 
 const APP = {
   activeCode: null,
@@ -36,6 +43,9 @@ const APP = {
   missionUnread: false,
   pendingReplies: [],
   pendingMissions: [],
+  subjectFileReleased: false,
+  subjectFileOpened: false,
+  openDocumentId: null,
 };
 
 const screens = {
@@ -166,6 +176,26 @@ function previewMarkup(id, variant = "card") {
     `;
   }
 
+  if (id === "subject-file") {
+    return `
+      <div class="document-preview document-preview--subject-file ${variant === "large" ? "document-preview--large" : ""}">
+        <span>VOUGHT // INTERNAL</span>
+        <strong>SUBJECT<br />PERSONNEL FILE</strong>
+        <i>CLASSIFIED</i>
+      </div>
+    `;
+  }
+
+  if (id === "secret-note-download") {
+    return `
+      <div class="document-preview document-preview--secret-note ${variant === "large" ? "document-preview--large" : ""}">
+        <span>PERSONAL VAULT</span>
+        <strong>SECRET NOTE</strong>
+        <i>DOWNLOADABLE FILE</i>
+      </div>
+    `;
+  }
+
   return `
     <div class="document-preview document-preview--welcome ${variant === "large" ? "document-preview--large" : ""}">
       <div class="welcome-preview-copy">${APP.portal.welcome}<span>_</span></div>
@@ -209,10 +239,18 @@ function renderRecently() {
 
 function documentsMarkup() {
   const profile = profileId();
+  const subjectFile = APP.portal.name === "Fonzi" && APP.subjectFileReleased
+    ? documentCard("subject-file", "Subject's Personnel File")
+    : "";
+  const secretNote = APP.portal.name === "Shu"
+    ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME)
+    : "";
   return `
     <div class="documents-grid">
       ${documentCard("welcome", `Welcome, ${APP.portal.name}`)}
       ${documentCard(profile, profileTitle())}
+      ${subjectFile}
+      ${secretNote}
     </div>
   `;
 }
@@ -227,7 +265,12 @@ function bindDocumentCards() {
         item.classList.toggle("is-selected", item === card);
       });
 
-      if (id === "welcome" || id === "personnel" || id === "subject") {
+      if (id === "secret-note-download") {
+        downloadSecretNote();
+        return;
+      }
+
+      if (id === "welcome" || id === "personnel" || id === "subject" || id === "subject-file") {
         openDocument(id);
       } else {
         recordRecentlyOpened(id);
@@ -237,8 +280,15 @@ function bindDocumentCards() {
   });
 }
 
+function documentTitle(id) {
+  if (id === "welcome") return `Welcome, ${APP.portal.name}`;
+  if (id === "subject-file") return "Subject's Personnel File";
+  if (id === "secret-note-download") return SECRET_NOTE_DISPLAY_NAME;
+  return profileTitle();
+}
+
 function recordRecentlyOpened(id) {
-  const title = id === "welcome" ? `Welcome, ${APP.portal.name}` : profileTitle();
+  const title = documentTitle(id);
   APP.recentlyOpened = [
     { id, title },
     ...APP.recentlyOpened.filter((item) => item.id !== id),
@@ -433,6 +483,7 @@ function bindSupport() {
       if (!item) return;
       item.unread = false;
       APP.supportView = `reply:${item.id}`;
+      handleOpenedSupportReply(item);
       renderView("support");
     });
   });
@@ -476,12 +527,26 @@ function bindSupport() {
       completeMission("mission-welcome");
     }
 
+    if (subject === "Security Code Support" && APP.activeCode === FONZI_CODE) {
+      const missionThree = APP.missions.find((mission) => mission.id === "mission-subject-vault-download");
+      if (missionThree && !missionThree.tipAdded && !missionThree.tipSuppressed && missionThree.tipDueAt) {
+        if (Date.now() < missionThree.tipDueAt) {
+          missionThree.tipSuppressed = true;
+          missionThree.tipDueAt = null;
+          saveSession();
+        } else {
+          applyMissionThreeTip(missionThree);
+        }
+      }
+    }
+
     // The reply arrives after 10 seconds. The due time is persisted for this browser tab.
     scheduleReply(sent, Date.now() + 10000);
   });
 }
 
 function scheduleReply(sent, dueAt) {
+  const scheduledForCode = APP.activeCode;
   const existing = APP.pendingReplies.find((item) => item.sentId === sent.id);
   if (!existing) {
     APP.pendingReplies.push({ sentId: sent.id, subject: sent.subject, dueAt });
@@ -489,6 +554,7 @@ function scheduleReply(sent, dueAt) {
   }
   const delay = Math.max(0, dueAt - Date.now());
   window.setTimeout(() => {
+    if (APP.activeCode !== scheduledForCode) return;
     APP.pendingReplies = APP.pendingReplies.filter((item) => item.sentId !== sent.id);
     simulateReply(sent);
   }, delay);
@@ -509,7 +575,8 @@ function simulateReply(sent) {
 
   const reply = {
     id: `reply-${Date.now()}`,
-    subject: `Re:${sent.subject}`,
+    subject: `Re: ${sent.subject}`,
+    sourceSubject: sent.subject,
     body: message.reply,
     createdAt: Date.now(),
     unread: true,
@@ -521,13 +588,6 @@ function simulateReply(sent) {
   if (APP.currentView === "support") renderView("support");
   showToast("New reply", reply.subject, () => openSupportReplyFromNotification(reply.id));
 
-  if (sent.subject === "First Contact" && APP.portal.name === "Fonzi") {
-    scheduleMission({
-      id: "mission-first-contact-reply",
-      title: "New Mission",
-      body: "Mission details will be added here.",
-    }, Date.now() + 5000);
-  }
 }
 
 function showToast(title, message, action = null) {
@@ -548,10 +608,45 @@ function openSupportReplyFromNotification(replyId) {
   const reply = APP.supportReplies.find((item) => item.id === replyId);
   if (!reply) return;
   reply.unread = false;
+  handleOpenedSupportReply(reply);
   APP.currentView = "support";
   APP.supportView = `reply:${replyId}`;
   toggleSidebar(false);
   renderView("support");
+  saveSession();
+}
+
+function handleOpenedSupportReply(reply) {
+  const isFirstContactReply = reply.sourceSubject === "First Contact"
+    || /^re:\s*first contact$/i.test(String(reply.subject || ""));
+  if (!isFirstContactReply || APP.activeCode !== FONZI_CODE) return;
+  unlockSubjectPersonnelFile();
+}
+
+function unlockSubjectPersonnelFile({ notify = true } = {}) {
+  const missionId = "mission-first-contact-reply";
+  APP.subjectFileReleased = true;
+  const missionExists = APP.missions.some((mission) => mission.id === missionId)
+    || APP.completedMissions.some((mission) => mission.id === missionId);
+
+  if (!missionExists) {
+    addMission({
+      id: missionId,
+      title: "Mission 2",
+      body: `Objective\nRead the personnel file of the subject.\n\nBriefing\nA new personnel file has been released in the Document section. Open the file and review its contents carefully. Further instructions will be issued once the document has been reviewed.`,
+    });
+    if (notify) {
+      showToast("New mission", "Mission 2 has been issued. A new personnel file is now available in Document.", () => openMissionFromNotification(missionId));
+    }
+  } else {
+    const existing = APP.missions.find((mission) => mission.id === missionId)
+      || APP.completedMissions.find((mission) => mission.id === missionId);
+    if (existing) {
+      existing.title = "Mission 2";
+      existing.body = `Objective\nRead the personnel file of the subject.\n\nBriefing\nA new personnel file has been released in the Document section. Open the file and review its contents carefully. Further instructions will be issued once the document has been reviewed.`;
+    }
+  }
+  saveSession();
 }
 
 function notifyMission(title = "New mission", message = "A new mission has been issued.", action = null) {
@@ -605,6 +700,19 @@ function completedMissionMarkup() {
   `;
 }
 
+function missionBodyMarkup(body) {
+  return String(body || "").split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (/^(objective|briefing|tip)$/i.test(trimmed)) {
+      return `<strong>${escapeHtml(trimmed)}</strong>`;
+    }
+    if (/^tip:\s*/i.test(trimmed)) {
+      return `<strong>Tip:</strong> ${escapeHtml(trimmed.replace(/^tip:\s*/i, ""))}`;
+    }
+    return escapeHtml(line);
+  }).join("<br>");
+}
+
 function missionDetailMarkup(mission, completed = false) {
   return `
     <section class="mission-detail fade-in">
@@ -613,7 +721,7 @@ function missionDetailMarkup(mission, completed = false) {
         <h2>${escapeHtml(mission.title)}</h2>
       </div>
       <div class="mission-detail-status">${completed ? "COMPLETED" : "ACTIVE"}</div>
-      <div class="mission-detail-body">${escapeHtml(mission.body)}</div>
+      <div class="mission-detail-body">${missionBodyMarkup(mission.body)}</div>
     </section>
   `;
 }
@@ -626,12 +734,13 @@ function updateMissionIndicators() {
   });
 }
 
-function addMission({ id, title, body }) {
-  if (APP.missions.some((mission) => mission.id === id) || APP.completedMissions.some((mission) => mission.id === id)) return false;
-  APP.missions.unshift({ id, title, body, unread: true, createdAt: Date.now() });
+function addMission(mission) {
+  if (APP.missions.some((item) => item.id === mission.id) || APP.completedMissions.some((item) => item.id === mission.id)) return false;
+  APP.missions.unshift({ ...mission, unread: true, createdAt: mission.createdAt || Date.now() });
   APP.missionUnread = true;
   updateMissionIndicators();
   saveSession();
+  if (mission.id === "mission-subject-vault-download") scheduleMissionThreeTipUpdate(APP.missions.find((item) => item.id === mission.id));
   return true;
 }
 
@@ -670,6 +779,7 @@ function completeMission(id, { notify = true } = {}) {
 }
 
 function scheduleMission(mission, dueAt = Date.now() + 5000) {
+  const scheduledForCode = APP.activeCode;
   if (
     APP.missions.some((item) => item.id === mission.id) ||
     APP.completedMissions.some((item) => item.id === mission.id)
@@ -681,10 +791,11 @@ function scheduleMission(mission, dueAt = Date.now() + 5000) {
   }
   const delay = Math.max(0, dueAt - Date.now());
   window.setTimeout(() => {
+    if (APP.activeCode !== scheduledForCode) return;
     APP.pendingMissions = APP.pendingMissions.filter((item) => item.id !== mission.id);
     const added = addMission(mission);
     if (added) {
-      showToast("New mission", "A new mission has been issued.", () => openMissionFromNotification(mission.id));
+      showToast("New mission", `${mission.title} has been issued.`, () => openMissionFromNotification(mission.id));
     }
   }, delay);
 }
@@ -692,6 +803,148 @@ function scheduleMission(mission, dueAt = Date.now() + 5000) {
 function resumePendingMissions() {
   if (!APP.pendingMissions.length) return;
   [...APP.pendingMissions].forEach((mission) => scheduleMission(mission, mission.dueAt));
+}
+
+function hasSecurityCodeSupportBeenSent() {
+  return APP.activeCode === FONZI_CODE && APP.supportSent.some((message) => message.subject === "Security Code Support");
+}
+
+function hasSecurityCodeSupportBeenSentBefore(deadline) {
+  return APP.activeCode === FONZI_CODE && APP.supportSent.some((message) =>
+    message.subject === "Security Code Support" && Number(message.createdAt || 0) < deadline
+  );
+}
+
+function applyMissionThreeTip(mission) {
+  const current = APP.missions.find((item) => item.id === mission.id);
+  if (!current || current.tipAdded || current.tipSuppressed) return;
+  if (current.tipDueAt && hasSecurityCodeSupportBeenSentBefore(current.tipDueAt)) {
+    current.tipSuppressed = true;
+    current.tipDueAt = null;
+    saveSession();
+    return;
+  }
+
+  current.body += "\n\nTip: Ask for clue(s) through an email to the designated support personnel.";
+  current.tipAdded = true;
+  current.tipDueAt = null;
+  saveSession();
+  if (APP.currentView === "mission" && document.querySelector(".mission-detail")) {
+    renderView("mission", current.id);
+  }
+  showToast("Mission updated", "A new tip has been added to Mission 3.", () => openMissionFromNotification(current.id));
+}
+
+function scheduleMissionThreeTipUpdate(mission) {
+  if (!mission || mission.tipAdded || mission.tipSuppressed || !mission.tipDueAt) return;
+  if (hasSecurityCodeSupportBeenSentBefore(mission.tipDueAt)) {
+    mission.tipSuppressed = true;
+    mission.tipDueAt = null;
+    saveSession();
+    return;
+  }
+
+  const delay = Math.max(0, mission.tipDueAt - Date.now());
+  window.setTimeout(() => {
+    if (APP.activeCode !== FONZI_CODE) return;
+    const current = APP.missions.find((item) => item.id === "mission-subject-vault-download");
+    if (!current || current.tipAdded || current.tipSuppressed) return;
+    applyMissionThreeTip(current);
+  }, delay);
+}
+
+function resumePendingMissionThreeTip() {
+  if (APP.activeCode !== FONZI_CODE) return;
+  const mission = APP.missions.find((item) => item.id === "mission-subject-vault-download");
+  if (mission) scheduleMissionThreeTipUpdate(mission);
+}
+
+function issueMissionThree() {
+  const alreadyIssued = APP.missions.some((mission) => mission.id === "mission-subject-vault-download")
+    || APP.completedMissions.some((mission) => mission.id === "mission-subject-vault-download");
+  if (alreadyIssued) return;
+
+  const supportAlreadySent = hasSecurityCodeSupportBeenSent();
+  const mission = {
+    id: "mission-subject-vault-download",
+    title: "Mission 3",
+    body: `Objective\nFind a way to log in to the subject's personal vault and download the secret note.\n\nBriefing\nAccess the subject's personal vault using the appropriate credentials. Once inside, locate the designated secret-note file and download it. Both vault access and a successful file download are required to complete this mission.`,
+    tipDueAt: supportAlreadySent ? null : Date.now() + 5 * 60 * 1000,
+    tipSuppressed: supportAlreadySent,
+    tipAdded: false,
+  };
+
+  const added = addMission(mission);
+  if (added) {
+    showToast("New mission", "Mission 3 has been issued.", () => openMissionFromNotification(mission.id));
+  }
+  checkMissionThreeCompletion();
+}
+
+function readMissionThreeGlobalProgress() {
+  try {
+    const value = JSON.parse(localStorage.getItem(MISSION3_GLOBAL_KEY) || "{}");
+    return {
+      subjectVaultAccessed: Boolean(value.subjectVaultAccessed),
+      secretNoteDownloaded: Boolean(value.secretNoteDownloaded),
+    };
+  } catch (error) {
+    return { subjectVaultAccessed: false, secretNoteDownloaded: false };
+  }
+}
+
+function recordMissionThreeGlobalMilestone(key) {
+  const progress = readMissionThreeGlobalProgress();
+  progress[key] = true;
+  localStorage.setItem(MISSION3_GLOBAL_KEY, JSON.stringify(progress));
+  checkMissionThreeCompletion();
+}
+
+function completeSavedFonziMissionThree() {
+  const state = loadProgress(FONZI_CODE);
+  if (!state || !Array.isArray(state.missions) || !Array.isArray(state.completedMissions)) return false;
+  if (state.completedMissions.some((mission) => mission.id === "mission-subject-vault-download")) return false;
+  const index = state.missions.findIndex((mission) => mission.id === "mission-subject-vault-download");
+  if (index < 0) return false;
+
+  const [mission] = state.missions.splice(index, 1);
+  state.completedMissions.unshift({ ...mission, unread: false, completedAt: Date.now() });
+  state.missionUnread = state.missions.some((item) => item.unread);
+  localStorage.setItem(progressStorageKey(FONZI_CODE), JSON.stringify(state));
+  return true;
+}
+
+function checkMissionThreeCompletion() {
+  const progress = readMissionThreeGlobalProgress();
+  if (!progress.subjectVaultAccessed || !progress.secretNoteDownloaded) return;
+
+  if (APP.activeCode === FONZI_CODE) {
+    completeMission("mission-subject-vault-download");
+    return;
+  }
+
+  if (completeSavedFonziMissionThree()) {
+    showToast("Mission completed", "Mission 3 has been completed. Both required conditions have been met.");
+  }
+}
+
+function downloadSecretNote() {
+  if (APP.activeCode !== SUBJECT_CODE) return;
+  const placeholderContent = "VOUGHT INTERNATIONAL\n\nSECRET NOTE\n\nThe secret note content will be added in a future revision.";
+  const blob = new Blob([placeholderContent], { type: "text/plain;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = SECRET_NOTE_DOWNLOAD_NAME;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  recordRecentlyOpened("secret-note-download");
+  saveSession();
+  recordMissionThreeGlobalMilestone("secretNoteDownloaded");
+  renderView(APP.currentView);
 }
 
 function openMissionFromNotification(id) {
@@ -763,6 +1016,8 @@ function buildState() {
     missionUnread: APP.missionUnread,
     pendingReplies: APP.pendingReplies,
     pendingMissions: APP.pendingMissions,
+    subjectFileReleased: APP.subjectFileReleased,
+    subjectFileOpened: APP.subjectFileOpened,
   };
 }
 
@@ -781,7 +1036,24 @@ function applyState(state, { restoreView = true } = {}) {
   APP.missionUnread = Boolean(state.missionUnread);
   APP.pendingReplies = Array.isArray(state.pendingReplies) ? state.pendingReplies : [];
   APP.pendingMissions = Array.isArray(state.pendingMissions) ? state.pendingMissions : [];
+  APP.subjectFileReleased = Boolean(state.subjectFileReleased);
+  APP.subjectFileOpened = Boolean(state.subjectFileOpened);
+  APP.openDocumentId = null;
   APP.supportView = "inbox";
+
+  // Migrate v17's automatically issued placeholder mission: it should only exist
+  // once the First Contact reply has actually been opened.
+  if (APP.activeCode === FONZI_CODE) {
+    const firstContactReply = APP.supportReplies.find((reply) => reply.sourceSubject === "First Contact" || /^re:\s*first contact$/i.test(String(reply.subject || "")));
+    const hasOpenedReply = Boolean(firstContactReply && !firstContactReply.unread);
+    const oldMission = APP.missions.find((mission) => mission.id === "mission-first-contact-reply");
+    if (!hasOpenedReply) {
+      APP.missions = APP.missions.filter((mission) => mission.id !== "mission-first-contact-reply");
+      APP.pendingMissions = APP.pendingMissions.filter((mission) => mission.id !== "mission-first-contact-reply");
+    } else {
+      unlockSubjectPersonnelFile({ notify: false });
+    }
+  }
 }
 
 function saveSession() {
@@ -850,6 +1122,8 @@ function renderView(view, missionId = null) {
         <div class="documents-grid documents-grid--document-page">
           ${documentCard("welcome", `Welcome, ${APP.portal.name}`)}
           ${documentCard(profile, profileTitle())}
+          ${APP.portal.name === "Fonzi" && APP.subjectFileReleased ? documentCard("subject-file", "Subject's Personnel File") : ""}
+          ${APP.portal.name === "Shu" ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME) : ""}
         </div>
       </section>
     `;
@@ -912,6 +1186,7 @@ function openDocument(documentId) {
   let source = "";
   let downloadName = "";
   let downloadHref = "";
+  let placeholderHtml = null;
 
   if (documentId === "welcome") {
     title = `Welcome, ${APP.portal.name}`;
@@ -923,33 +1198,44 @@ function openDocument(documentId) {
     source = "personnel-profile.pdf#page=1&zoom=page-fit";
     downloadName = "Personnel Profile.pdf";
     downloadHref = "personnel-profile-download.pdf";
+  } else if (documentId === "subject-file" && APP.portal.name === "Fonzi" && APP.subjectFileReleased) {
+    title = "Subject's Personnel File";
+    placeholderHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Subject Personnel File</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#ececec;color:#242424;font-family:Arial,sans-serif}.sheet{width:min(820px,calc(100% - 48px));min-height:900px;margin:42px auto;padding:64px 72px;background:#fff;box-shadow:0 12px 36px #0002}.eyebrow{font:700 12px Arial,sans-serif;letter-spacing:.22em;color:#777;border-bottom:1px solid #bbb;padding-bottom:18px}.stamp{display:inline-block;margin-top:46px;padding:8px 14px;border:2px solid #8b2525;color:#8b2525;font-weight:700;letter-spacing:.18em;transform:rotate(-3deg)}h1{margin:54px 0 8px;font-size:32px;letter-spacing:.04em}h2{margin:0;color:#666;font-size:16px;font-weight:400}.rule{height:1px;background:#bbb;margin:38px 0}.notice{margin-top:90px;padding:28px;border:1px solid #ccc;background:#f6f6f6;line-height:1.8;color:#555}.footer{margin-top:80px;border-top:1px solid #ccc;padding-top:18px;color:#888;font-size:11px;letter-spacing:.12em}@media(max-width:600px){.sheet{width:calc(100% - 20px);padding:32px 24px;margin:10px auto}.notice{margin-top:55px}}</style></head><body><main class="sheet"><div class="eyebrow">VOUGHT INTERNATIONAL / PERSONNEL DIVISION</div><div class="stamp">CLASSIFIED</div><h1>SUBJECT PERSONNEL FILE</h1><h2>Subject: Shu</h2><div class="rule"></div><p><strong>DOCUMENT STATUS:</strong> RELEASED</p><section class="notice"><strong>Personnel file placeholder</strong><br><br>The document slot is now active. The full subject personnel file will be inserted in a future revision. For now, opening and closing this released document records that Mission 2 has been reviewed.</section><div class="footer">AUTHORIZED INTERNAL ACCESS ONLY</div></main></body></html>`;
   } else {
     return;
   }
 
   recordRecentlyOpened(documentId);
-
-  if (documentId === "welcome" && APP.portal.name === "Fonzi") {
+  if (documentId === "welcome" && APP.activeCode === FONZI_CODE) {
     scheduleMission({
       id: "mission-welcome",
-      title: "New Mission",
-      body: `OBJECTIVE
-Find a way to contact the designated support personnel.
-
-BRIEFING
-The vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.
-
-Once your message has been sent, remain available for a response. Further instructions will be provided through the vault.`,
+      title: "Mission 1",
+      body: `Objective\nFind a way to contact the designated support personnel.\n\nBriefing\nThe vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.\n\nOnce your message has been sent, remain available for a response. Further instructions will be provided through the vault.`,
     }, Date.now() + 5000);
+  }
+  APP.openDocumentId = documentId;
+  if (documentId === "subject-file") {
+    APP.subjectFileOpened = true;
+    saveSession();
   }
 
   document.getElementById("document-modal-title").textContent = title;
-  document.getElementById("document-frame").title = title;
-  document.getElementById("document-frame").src = source;
+  const frame = document.getElementById("document-frame");
+  frame.title = title;
+  if (placeholderHtml) {
+    frame.removeAttribute("src");
+    frame.srcdoc = placeholderHtml;
+  } else {
+    frame.removeAttribute("srcdoc");
+    frame.src = source;
+  }
 
   const download = document.getElementById("document-download");
-  download.href = downloadHref;
-  download.download = downloadName;
+  download.hidden = !downloadHref;
+  if (downloadHref) {
+    download.href = downloadHref;
+    download.download = downloadName;
+  }
 
   documentModal.classList.add("is-open");
   documentModal.setAttribute("aria-hidden", "false");
@@ -958,9 +1244,21 @@ Once your message has been sent, remain available for a response. Further instru
 }
 
 function closePersonnelProfile() {
+  const closedDocumentId = APP.openDocumentId;
+  APP.openDocumentId = null;
   documentModal.classList.remove("is-open");
   documentModal.setAttribute("aria-hidden", "true");
   document.body.classList.remove("document-modal-open");
+  document.getElementById("document-download").hidden = false;
+
+  if (closedDocumentId === "subject-file" && APP.subjectFileOpened && APP.activeCode === FONZI_CODE) {
+    APP.subjectFileOpened = false;
+    saveSession();
+    if (completeMission("mission-first-contact-reply")) {
+      issueMissionThree();
+    }
+  }
+
   renderView(APP.currentView);
 }
 
@@ -987,6 +1285,10 @@ securityForm.addEventListener("submit", (event) => {
     return;
   }
 
+  if (code === SUBJECT_CODE) {
+    recordMissionThreeGlobalMilestone("subjectVaultAccessed");
+  }
+
   const persisted = loadProgress(code);
   if (persisted) {
     applyState(persisted, { restoreView: false });
@@ -1006,6 +1308,9 @@ securityForm.addEventListener("submit", (event) => {
     APP.missionUnread = false;
     APP.pendingReplies = [];
     APP.pendingMissions = [];
+    APP.subjectFileReleased = false;
+    APP.subjectFileOpened = false;
+    APP.openDocumentId = null;
   }
   saveSession();
 
@@ -1015,6 +1320,7 @@ securityForm.addEventListener("submit", (event) => {
   window.setTimeout(typeWelcome, 1100);
   resumePendingReplies();
   resumePendingMissions();
+  resumePendingMissionThreeTip();
 });
 
 securityInput.addEventListener("input", () => {
@@ -1074,6 +1380,7 @@ if (restoreSession()) {
   updateMissionIndicators();
   resumePendingReplies();
   resumePendingMissions();
+  resumePendingMissionThreeTip();
 } else {
   renderView(APP.currentView);
   startBootSequence();
