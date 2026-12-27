@@ -563,6 +563,43 @@ body.sidebar-open .menu-button span:nth-child(3) {
   background: #292929;
 }
 
+.document-preview--subject-file,
+.document-preview--secret-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding: clamp(18px, 3vw, 34px);
+  text-align: left;
+  background: linear-gradient(135deg, #262626, #151515);
+  border: 1px solid #444;
+}
+
+.document-preview--subject-file > span,
+.document-preview--secret-note > span {
+  color: #8e8e8e;
+  font-size: clamp(9px, 0.8vw, 12px);
+  letter-spacing: 0.18em;
+}
+
+.document-preview--subject-file strong,
+.document-preview--secret-note strong {
+  color: #d2d2d2;
+  font-size: clamp(16px, 1.8vw, 26px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+.document-preview--subject-file i,
+.document-preview--secret-note i {
+  color: #8f8f8f;
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.2em;
+}
+
 .welcome-preview-copy {
   font-size: clamp(16px, 2vw, 28px);
   color: #d2d2d2;
@@ -729,6 +766,10 @@ body.sidebar-open .menu-button span:nth-child(3) {
 .document-download:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+.document-download[hidden] {
+  display: none;
 }
 
 .document-close {
@@ -1605,7 +1646,11 @@ body.document-modal-open {
   color: #d2d2d2;
   font-size: clamp(15px, 1.25vw, 19px);
   line-height: 1.9;
-  white-space: pre-wrap;
+}
+
+.mission-detail-body strong {
+  color: #ededed;
+  font-weight: 800;
 }
 
 /* Give the reply frame equal breathing room on both sides. */
