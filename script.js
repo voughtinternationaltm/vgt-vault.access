@@ -560,10 +560,8 @@ function notifyMission(title = "New mission", message = "A new mission has been 
 
 function missionPreviewMarkup(mission) {
   return `
-    <div class="document-preview mission-preview">
-      <div class="mission-preview-label">MISSION</div>
-      <div class="mission-preview-title">${escapeHtml(mission.title)}</div>
-      <div class="mission-preview-line"></div>
+    <div class="document-preview mission-preview mission-preview--image">
+      <img src="assets/mission-new-preview.webp" alt="${escapeHtml(mission.title)} mission cover" loading="lazy" />
     </div>
   `;
 }
@@ -672,7 +670,10 @@ function completeMission(id, { notify = true } = {}) {
 }
 
 function scheduleMission(mission, dueAt = Date.now() + 5000) {
-  if (APP.missions.some((item) => item.id === mission.id)) return;
+  if (
+    APP.missions.some((item) => item.id === mission.id) ||
+    APP.completedMissions.some((item) => item.id === mission.id)
+  ) return;
   const existing = APP.pendingMissions.find((item) => item.id === mission.id);
   if (!existing) {
     APP.pendingMissions.push({ ...mission, dueAt });
@@ -776,6 +777,7 @@ function applyState(state, { restoreView = true } = {}) {
   APP.supportRecipient = state.supportRecipient || "";
   APP.supportSelectedSubject = state.supportSelectedSubject || null;
   APP.missions = Array.isArray(state.missions) ? state.missions : [];
+  APP.completedMissions = Array.isArray(state.completedMissions) ? state.completedMissions : [];
   APP.missionUnread = Boolean(state.missionUnread);
   APP.pendingReplies = Array.isArray(state.pendingReplies) ? state.pendingReplies : [];
   APP.pendingMissions = Array.isArray(state.pendingMissions) ? state.pendingMissions : [];
@@ -931,7 +933,13 @@ function openDocument(documentId) {
     scheduleMission({
       id: "mission-welcome",
       title: "New Mission",
-      body: "Mission details will be added here.",
+      body: `OBJECTIVE
+Find a way to contact the designated support personnel.
+
+BRIEFING
+The vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.
+
+Once your message has been sent, remain available for a response. Further instructions will be provided through the vault.`,
     }, Date.now() + 5000);
   }
 
