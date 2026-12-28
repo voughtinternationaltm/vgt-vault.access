@@ -15,13 +15,13 @@ const SUPPORT_ADDRESS = "vought.international.tm@gmail.com";
 
 const SESSION_KEY = "voughtVaultSession";
 const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
-const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress";
+const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress_v2";
 const FONZI_CODE = "VGT-FNZ-4798";
 const SUBJECT_CODE = "VGT-SHN-2108";
 const SECRET_NOTE_DISPLAY_NAME = "--. ..- .. / .- -. .... / -.. --- / -.. .- -. --. / --. .... . -";
 // Forward slashes are not valid in file names on common desktop operating systems.
 // Use a visually similar division slash in the actual downloaded filename.
-const SECRET_NOTE_DOWNLOAD_NAME = "--. ..- .. ∕ .- -. .... ∕ -.. --- ∕ -.. .- -. --. ∕ --. .... . -";
+const SECRET_NOTE_DOWNLOAD_NAME = "--. ..- .. ∕ .- -. .... ∕ -.. --- ∕ -.. .- -. --. ∕ --. .... . -.pdf";
 
 const APP = {
   activeCode: null,
@@ -178,10 +178,8 @@ function previewMarkup(id, variant = "card") {
 
   if (id === "subject-file") {
     return `
-      <div class="document-preview document-preview--subject-file ${variant === "large" ? "document-preview--large" : ""}">
-        <span>VOUGHT // INTERNAL</span>
-        <strong>SUBJECT<br />PERSONNEL FILE</strong>
-        <i>CLASSIFIED</i>
+      <div class="document-preview document-preview--pdf ${variant === "large" ? "document-preview--large" : ""}">
+        <img src="assets/subject-personnel-file-preview.webp" alt="First page preview of Subject's Personnel File" loading="lazy" />
       </div>
     `;
   }
@@ -237,12 +235,23 @@ function renderRecently() {
   `;
 }
 
+function isMissionThreeReleased() {
+  const fonziState = loadProgress(FONZI_CODE);
+  if (!fonziState) return false;
+  const missionId = "mission-subject-vault-download";
+  const active = Array.isArray(fonziState.missions)
+    && fonziState.missions.some((mission) => mission.id === missionId);
+  const completed = Array.isArray(fonziState.completedMissions)
+    && fonziState.completedMissions.some((mission) => mission.id === missionId);
+  return active || completed;
+}
+
 function documentsMarkup() {
   const profile = profileId();
   const subjectFile = APP.portal.name === "Fonzi" && APP.subjectFileReleased
     ? documentCard("subject-file", "Subject's Personnel File")
     : "";
-  const secretNote = APP.portal.name === "Shu"
+  const secretNote = APP.portal.name === "Shu" && isMissionThreeReleased()
     ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME)
     : "";
   return `
@@ -929,17 +938,18 @@ function checkMissionThreeCompletion() {
 }
 
 function downloadSecretNote() {
-  if (APP.activeCode !== SUBJECT_CODE) return;
-  const placeholderContent = "VOUGHT INTERNATIONAL\n\nSECRET NOTE\n\nThe secret note content will be added in a future revision.";
-  const blob = new Blob([placeholderContent], { type: "text/plain;charset=utf-8" });
-  const objectUrl = URL.createObjectURL(blob);
+  if (APP.activeCode !== SUBJECT_CODE || !isMissionThreeReleased()) return;
+
+  // The actual PDF is AES-256 encrypted. The browser downloads the original
+  // encrypted bytes; the recipient must enter the subject's security code
+  // when opening it in a PDF reader.
   const link = document.createElement("a");
-  link.href = objectUrl;
+  link.href = "secret-note.pdf";
   link.download = SECRET_NOTE_DOWNLOAD_NAME;
+  link.rel = "noopener";
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 
   recordRecentlyOpened("secret-note-download");
   saveSession();
@@ -1123,7 +1133,7 @@ function renderView(view, missionId = null) {
           ${documentCard("welcome", `Welcome, ${APP.portal.name}`)}
           ${documentCard(profile, profileTitle())}
           ${APP.portal.name === "Fonzi" && APP.subjectFileReleased ? documentCard("subject-file", "Subject's Personnel File") : ""}
-          ${APP.portal.name === "Shu" ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME) : ""}
+          ${APP.portal.name === "Shu" && isMissionThreeReleased() ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME) : ""}
         </div>
       </section>
     `;
@@ -1186,7 +1196,6 @@ function openDocument(documentId) {
   let source = "";
   let downloadName = "";
   let downloadHref = "";
-  let placeholderHtml = null;
 
   if (documentId === "welcome") {
     title = `Welcome, ${APP.portal.name}`;
@@ -1200,7 +1209,9 @@ function openDocument(documentId) {
     downloadHref = "personnel-profile-download.pdf";
   } else if (documentId === "subject-file" && APP.portal.name === "Fonzi" && APP.subjectFileReleased) {
     title = "Subject's Personnel File";
-    placeholderHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Subject Personnel File</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#ececec;color:#242424;font-family:Arial,sans-serif}.sheet{width:min(820px,calc(100% - 48px));min-height:900px;margin:42px auto;padding:64px 72px;background:#fff;box-shadow:0 12px 36px #0002}.eyebrow{font:700 12px Arial,sans-serif;letter-spacing:.22em;color:#777;border-bottom:1px solid #bbb;padding-bottom:18px}.stamp{display:inline-block;margin-top:46px;padding:8px 14px;border:2px solid #8b2525;color:#8b2525;font-weight:700;letter-spacing:.18em;transform:rotate(-3deg)}h1{margin:54px 0 8px;font-size:32px;letter-spacing:.04em}h2{margin:0;color:#666;font-size:16px;font-weight:400}.rule{height:1px;background:#bbb;margin:38px 0}.notice{margin-top:90px;padding:28px;border:1px solid #ccc;background:#f6f6f6;line-height:1.8;color:#555}.footer{margin-top:80px;border-top:1px solid #ccc;padding-top:18px;color:#888;font-size:11px;letter-spacing:.12em}@media(max-width:600px){.sheet{width:calc(100% - 20px);padding:32px 24px;margin:10px auto}.notice{margin-top:55px}}</style></head><body><main class="sheet"><div class="eyebrow">VOUGHT INTERNATIONAL / PERSONNEL DIVISION</div><div class="stamp">CLASSIFIED</div><h1>SUBJECT PERSONNEL FILE</h1><h2>Subject: Shu</h2><div class="rule"></div><p><strong>DOCUMENT STATUS:</strong> RELEASED</p><section class="notice"><strong>Personnel file placeholder</strong><br><br>The document slot is now active. The full subject personnel file will be inserted in a future revision. For now, opening and closing this released document records that Mission 2 has been reviewed.</section><div class="footer">AUTHORIZED INTERNAL ACCESS ONLY</div></main></body></html>`;
+    source = "subject-personnel-file.pdf#page=1&zoom=page-fit";
+    downloadName = "Personnel Profile - Shu.pdf";
+    downloadHref = "subject-personnel-file.pdf";
   } else {
     return;
   }
@@ -1222,13 +1233,8 @@ function openDocument(documentId) {
   document.getElementById("document-modal-title").textContent = title;
   const frame = document.getElementById("document-frame");
   frame.title = title;
-  if (placeholderHtml) {
-    frame.removeAttribute("src");
-    frame.srcdoc = placeholderHtml;
-  } else {
-    frame.removeAttribute("srcdoc");
-    frame.src = source;
-  }
+  frame.removeAttribute("srcdoc");
+  frame.src = source;
 
   const download = document.getElementById("document-download");
   download.hidden = !downloadHref;
@@ -1285,7 +1291,7 @@ securityForm.addEventListener("submit", (event) => {
     return;
   }
 
-  if (code === SUBJECT_CODE) {
+  if (code === SUBJECT_CODE && isMissionThreeReleased()) {
     recordMissionThreeGlobalMilestone("subjectVaultAccessed");
   }
 
