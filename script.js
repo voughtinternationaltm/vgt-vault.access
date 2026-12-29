@@ -416,11 +416,34 @@ function protectedVaultMarkup() {
   }
   // The secret note is part of the vault from the start. Mission 3 only
   // controls whether a download counts toward mission completion.
-  const secretNote = `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download secret note">
-       <span class="protected-secret-note-kicker">PROTECTED DOCUMENT</span>
-       <span class="protected-secret-note-preview" aria-label="For you in Morse code">..-. --- .-. / -.-- --- ..-</span>
-       <span class="protected-secret-note-title">SECRET NOTE</span>
-       <span class="protected-secret-note-action">DOWNLOAD FILE</span>
+  const secretNote = `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download ${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}">
+       <span class="protected-secret-note-inner">
+         <span class="protected-secret-note-topline">
+           <span class="protected-secret-note-kicker">PRIVATE CORRESPONDENCE</span>
+           <span class="protected-secret-note-seal"><i aria-hidden="true"></i> SEALED FILE</span>
+         </span>
+         <span class="protected-secret-note-cover" aria-label="Vought International logo">
+           <svg class="protected-secret-note-logo-mark" viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+             <path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z" />
+             <path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z" />
+           </svg>
+           <span class="protected-secret-note-wordmark"><strong>VOUGHT</strong><small>INTERNATIONAL</small></span>
+           <span class="protected-secret-note-cover-mark">V.I. / ARCHIVES</span>
+         </span>
+         <span class="protected-secret-note-message">
+           <span class="protected-secret-note-message-label"><i aria-hidden="true"></i> ENCODED MESSAGE <i aria-hidden="true"></i></span>
+           <span class="protected-secret-note-preview" aria-label="For you in Morse code">..-. --- .-. / -.-- --- ..-</span>
+           <span class="protected-secret-note-message-foot"><span>PERSONAL TRANSMISSION</span><span>NO. 001</span></span>
+         </span>
+         <span class="protected-secret-note-file-row">
+           <span class="protected-secret-note-file-label">FILE DESIGNATION</span>
+           <span class="protected-secret-note-title">${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</span>
+         </span>
+         <span class="protected-secret-note-action-row">
+           <span class="protected-secret-note-action">OPEN SECURED DOCUMENT <b aria-hidden="true">↗</b></span>
+           <span class="protected-secret-note-restriction">ACCESS RESTRICTED</span>
+         </span>
+       </span>
      </button>`;
   return `<section class="protected-vault-content fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>PROTECTED VAULT</h2></div>${secretNote}</section>`;
 }
