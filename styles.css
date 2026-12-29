@@ -2286,3 +2286,135 @@ body.document-modal-open {
     font-size: clamp(12px, 3.6vw, 16px) !important;
   }
 }
+
+
+/* Fonzi Mission 4: open the downloaded Secret Note inside the personal vault. */
+.document-preview--mission-secret-note {
+  position: relative;
+  background: #292929;
+}
+
+.document-preview--mission-secret-note img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.document-preview--mission-secret-note span {
+  position: absolute;
+  left: 50%;
+  top: 53.3%;
+  max-width: 94%;
+  color: #d2d2d2;
+  font-size: clamp(9px, 1.25vw, 16px);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.fonzi-secret-note-gate,
+.fonzi-secret-note-opened {
+  width: 100%;
+  min-height: calc(100vh - 170px);
+  padding: 10px 0 28px;
+}
+
+.fonzi-secret-note-gate-panel {
+  width: min(100%, 560px);
+  margin: clamp(24px, 6vh, 58px) auto 0;
+  padding: clamp(24px, 4vw, 42px);
+  border: 1px solid #454545;
+  background: linear-gradient(145deg, #242424, #111);
+  text-align: center;
+}
+
+.fonzi-secret-note-overline {
+  color: #888;
+  font-size: 11px;
+  letter-spacing: .22em;
+}
+
+.fonzi-secret-note-gate-panel h3 {
+  margin: 16px 0 10px;
+  color: #dedede;
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 500;
+  letter-spacing: .08em;
+}
+
+.fonzi-secret-note-gate-panel p {
+  max-width: 420px;
+  margin: 0 auto 25px;
+  color: #aaa;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+#fonzi-secret-note-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 360px);
+  margin: 0 auto;
+  text-align: left;
+}
+
+#fonzi-secret-note-form label {
+  color: #c9c9c9;
+  font-size: 13px;
+}
+
+#fonzi-secret-note-password {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 13px;
+  border: 1px solid #555;
+  border-radius: 2px;
+  outline: none;
+  background: #0d0d0d;
+  color: #eee;
+  font: inherit;
+  letter-spacing: .12em;
+}
+
+#fonzi-secret-note-password:focus {
+  border-color: #aaa;
+}
+
+.fonzi-secret-note-status {
+  min-height: 18px;
+  color: #a8a8a8;
+  font-size: 12px;
+  text-align: center;
+}
+
+.fonzi-secret-note-status.is-error {
+  color: #d65d5d;
+}
+
+.fonzi-secret-note-gate-panel .protected-vault-unlock {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.fonzi-secret-note-opened-sheet {
+  width: min(100%, 820px);
+  margin: 18px auto 0;
+  padding: clamp(10px, 2vw, 20px);
+  border: 1px solid #393939;
+  background: #050505;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .28);
+}
+
+.fonzi-secret-note-opened-sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 620px) {
+  .fonzi-secret-note-gate-panel {
+    margin-top: 18px;
+    padding: 24px 18px;
+  }
+}
