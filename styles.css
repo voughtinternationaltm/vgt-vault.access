@@ -1701,3 +1701,476 @@ body.document-modal-open {
   height: 100%;
   object-fit: contain;
 }
+
+/* Shu portal: document workspace and protected-vault surfaces. */
+.document-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.document-plus-button {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #777;
+  border-radius: 50%;
+  background: transparent;
+  color: #d3d3d3;
+  font-family: Arial, sans-serif;
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.document-plus-button:hover {
+  background: #292929;
+  transform: rotate(90deg);
+}
+
+.document-quick-menu {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 12px 0 20px;
+  animation: toast-in 180ms ease both;
+}
+
+.document-quick-menu button {
+  min-width: 150px;
+  padding: 12px 16px;
+  border: 1px solid #555;
+  background: #1b1b1b;
+  color: #d2d2d2;
+  cursor: pointer;
+  text-align: center;
+}
+
+.document-quick-menu button:hover {
+  background: #303030;
+  border-color: #999;
+}
+
+.user-document-preview {
+  background: #171717;
+}
+
+.user-document-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.user-document-cover-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  background: linear-gradient(135deg, #272727, #111);
+  color: #aaa;
+}
+
+.user-document-cover-placeholder span,
+.document-cover-empty span {
+  font-size: 11px;
+  letter-spacing: .2em;
+}
+
+.user-document-cover-placeholder strong,
+.document-cover-empty strong {
+  font-family: Arial, sans-serif;
+  font-size: 42px;
+  font-weight: 300;
+}
+
+.document-editor-page,
+.user-document-detail,
+.protected-vault-content {
+  width: 100%;
+  min-height: calc(100vh - 170px);
+  padding: 10px 0 24px;
+}
+
+.document-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 58px;
+  margin-bottom: 20px;
+}
+
+.document-editor-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #ddd;
+  font-size: clamp(22px, 2vw, 34px);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.document-cover-upload-wrap {
+  width: 100%;
+  margin-bottom: 18px;
+}
+
+.document-cover-upload {
+  display: block;
+  width: 100%;
+  min-height: 145px;
+  max-height: 270px;
+  padding: 0;
+  border: 1px dashed #666;
+  background: #151515;
+  color: #bbb;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.document-cover-upload img {
+  display: block;
+  width: 100%;
+  max-height: 270px;
+  object-fit: contain;
+  background: #050505;
+}
+
+.document-cover-empty {
+  min-height: 145px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.document-editor-title {
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 4px;
+  border: 0;
+  border-bottom: 1px solid #666;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: #eee;
+  font-family: var(--font);
+  font-size: clamp(24px, 2.4vw, 38px);
+}
+
+.document-editor-title::placeholder {
+  color: #777;
+}
+
+.document-editor-toolbar {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 8px 4px;
+  border-bottom: 1px solid #555;
+}
+
+.document-editor-toolbar button,
+.document-editor-toolbar select {
+  min-width: 38px;
+  height: 36px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #d2d2d2;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.document-editor-toolbar button:hover,
+.document-editor-toolbar select:hover {
+  border-color: #666;
+  background: #242424;
+}
+
+.document-editor-toolbar select {
+  min-width: 140px;
+  border-color: #444;
+}
+
+.document-editor-toolbar select option {
+  background: #171717;
+  color: #eee;
+}
+
+.document-toolbar-divider {
+  width: 1px;
+  height: 25px;
+  background: #555;
+  margin: 0 4px;
+}
+
+.document-rich-editor {
+  width: 100%;
+  min-height: min(54vh, 620px);
+  padding: 24px 6px 36px;
+  border: 0;
+  outline: none;
+  color: #d5d5d5;
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.document-rich-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #777;
+  pointer-events: none;
+}
+
+.document-rich-editor img,
+.user-document-content img {
+  display: block;
+  max-width: min(100%, 900px);
+  height: auto;
+  margin: 16px 0;
+}
+
+.document-inline-attachment,
+.user-document-content a[data-vought-blob] {
+  color: #d5d5d5;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.document-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0 0;
+  border-top: 1px solid #555;
+}
+
+#document-editor-status {
+  color: #999;
+  font-size: 13px;
+}
+
+.document-establish-button,
+.user-document-edit-button {
+  min-width: 136px;
+  min-height: 46px;
+  padding: 10px 20px;
+  border: 0;
+  background: #d6d6d6;
+  color: #171717;
+  font-size: 14px;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+
+.document-establish-button:hover,
+.user-document-edit-button:hover {
+  background: #fff;
+}
+
+.user-document-edit-button {
+  min-width: auto;
+  min-height: 38px;
+}
+
+.user-document-detail-cover {
+  width: 100%;
+  max-height: 320px;
+  margin: 0 0 24px;
+  overflow: hidden;
+  background: #090909;
+}
+
+.user-document-detail-cover img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.user-document-content {
+  min-height: 280px;
+  padding: 18px 4px 48px;
+  color: #d2d2d2;
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.protected-vault-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: rgba(0, 0, 0, .76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.protected-vault-screen .security-watermark {
+  width: min(60vw, 900px);
+  right: -25vw;
+  opacity: .38;
+}
+
+.protected-vault-form {
+  position: relative;
+  z-index: 1;
+  width: min(92vw, 620px);
+  display: grid;
+  grid-template-columns: auto minmax(180px, 360px);
+  align-items: center;
+  justify-content: center;
+  column-gap: 16px;
+  row-gap: 12px;
+  transform: translate(-4vw, -2vh);
+}
+
+.protected-vault-form .support-back-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: 16px;
+}
+
+.protected-vault-form label {
+  color: #aaa;
+  font-size: 13px;
+}
+
+.protected-vault-form input {
+  width: 100%;
+  height: 38px;
+  border: 0;
+  background: #d6d6d6;
+  color: #111;
+  text-align: center;
+  font-family: Arial, sans-serif;
+  font-size: 17px;
+  letter-spacing: .3em;
+}
+
+.protected-vault-status {
+  grid-column: 2;
+  min-height: 18px;
+  color: #d63838;
+  font-size: 12px;
+  text-align: center;
+}
+
+.protected-vault-hint {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  color: #b9b9b9;
+  font-size: clamp(13px, 1.1vw, 16px);
+  text-align: center;
+  letter-spacing: .04em;
+}
+
+.protected-vault-content {
+  padding-top: 18px;
+}
+
+.protected-secret-note {
+  width: min(100%, 720px);
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 30px;
+  padding: 30px;
+  border: 1px solid #555;
+  background: linear-gradient(135deg, #242424, #0d0d0d);
+  color: #d2d2d2;
+  cursor: pointer;
+  text-align: left;
+}
+
+.protected-secret-note span,
+.protected-secret-note i {
+  color: #969696;
+  font-size: 11px;
+  font-style: normal;
+  letter-spacing: .16em;
+}
+
+.protected-secret-note strong {
+  font-size: clamp(18px, 2vw, 28px);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.protected-vault-empty {
+  min-height: 250px;
+  display: grid;
+  place-items: center;
+  color: #888;
+  font-size: 17px;
+  text-align: center;
+}
+
+.support-list-sender {
+  display: block;
+  margin-top: 4px;
+  color: #888;
+  font-size: 12px;
+}
+
+.support-manual-body {
+  width: 100%;
+  min-height: 250px;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #d2d2d2;
+  font-family: var(--font);
+  font-size: clamp(15px, 1.35vw, 20px);
+  line-height: 1.8;
+}
+
+.support-manual-body::placeholder {
+  color: transparent;
+}
+
+.shu-support-compose-bottom {
+  justify-content: flex-end;
+}
+
+@media (max-width: 780px) {
+  .document-section-heading { align-items: flex-start; }
+  .document-plus-button { width: 44px; height: 44px; flex-basis: 44px; }
+  .document-quick-menu { flex-direction: column; align-items: stretch; }
+  .document-quick-menu button { width: 100%; }
+  .protected-vault-form { grid-template-columns: 1fr; transform: none; padding: 0 22px; }
+  .protected-vault-form .support-back-button,
+  .protected-vault-status,
+  .protected-vault-hint { grid-column: 1; }
+  .protected-vault-form label { margin-top: 8px; }
+  .document-editor-toolbar { gap: 5px; }
+  .document-editor-toolbar select { min-width: 120px; }
+  .document-editor-footer { align-items: flex-start; }
+}
+
+/* The Mission navigation is intentionally unavailable in Shu's portal. */
+[data-view="mission"][hidden] {
+  display: none !important;
+}
