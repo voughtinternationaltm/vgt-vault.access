@@ -2174,3 +2174,77 @@ body.document-modal-open {
 [data-view="mission"][hidden] {
   display: none !important;
 }
+
+/* v24: the protected note is represented only inside Shu's Protected Vault. */
+.protected-secret-note {
+  width: min(100%, 760px);
+  min-height: 245px;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: center;
+  justify-items: center;
+  gap: 17px;
+  margin: 30px 0 0;
+  padding: 34px 30px;
+  border: 1px solid #777;
+  border-radius: 2px;
+  background: #777;
+  color: #171717;
+  cursor: pointer;
+  text-align: center;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.protected-secret-note:hover {
+  background: #858585;
+  border-color: #aaa;
+  transform: translateY(-2px);
+}
+
+.protected-secret-note-kicker,
+.protected-secret-note-action {
+  color: #292929;
+  font-family: Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .2em;
+}
+
+.protected-secret-note-preview {
+  display: block;
+  max-width: 100%;
+  color: #111;
+  font-family: "Courier New", monospace;
+  font-size: clamp(21px, 3vw, 34px);
+  font-weight: 700;
+  letter-spacing: .08em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(255,255,255,.16);
+}
+
+.protected-secret-note-title {
+  color: #262626;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .24em;
+}
+
+.protected-vault-unlock {
+  grid-column: 1 / -1;
+  justify-self: center;
+  min-width: 130px;
+  min-height: 38px;
+  margin-top: 8px;
+  border: 1px solid #777;
+  background: transparent;
+  color: #ccc;
+  letter-spacing: .14em;
+  cursor: pointer;
+}
+
+.protected-vault-unlock:hover {
+  background: #242424;
+  border-color: #aaa;
+}
