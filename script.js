@@ -21,6 +21,7 @@ const FONZI_CODE = "VGT-FNZ-4798";
 const SUBJECT_CODE = "VGT-SHN-2108";
 const DOCUMENT_DB_NAME = "voughtVaultDocuments";
 const DOCUMENT_DB_STORE = "files";
+const SHU_INBOX_KEY = "voughtShuInboxMessages_v1";
 const SECRET_NOTE_DISPLAY_NAME = "--. ..- .. / .- -. .... / -.. --- / -.. .- -. --. / --. .... . -";
 // Forward slashes are not valid in file names on common desktop operating systems.
 // Use a visually similar division slash in the actual downloaded filename.
@@ -354,9 +355,16 @@ function userDocumentDetailMarkup(doc) {
 
 function protectedVaultMarkup() {
   if (!APP.vaultUnlocked) {
-    return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old</p></form></section>`;
+    return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old</p><button class="protected-vault-unlock" type="submit">UNLOCK</button></form></section>`;
   }
-  const secretNote = isMissionThreeReleased() ? `<button class="protected-secret-note" type="button" data-vault-download><span>PERSONAL VAULT</span><strong>${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</strong><i>DOWNLOAD SECRET NOTE</i></button>` : `<div class="protected-vault-empty">No protected documents are currently available.</div>`;
+  const secretNote = isMissionThreeReleased()
+    ? `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download secret note">
+         <span class="protected-secret-note-kicker">PROTECTED DOCUMENT</span>
+         <span class="protected-secret-note-preview" aria-label="For you in Morse code">..-. --- .-. / -.-- --- ..-</span>
+         <span class="protected-secret-note-title">SECRET NOTE</span>
+         <span class="protected-secret-note-action">DOWNLOAD FILE</span>
+       </button>`
+    : `<div class="protected-vault-empty">No protected documents are currently available.</div>`;
   return `<section class="protected-vault-content fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>PROTECTED VAULT</h2></div>${secretNote}</section>`;
 }
 
@@ -729,11 +737,66 @@ function isSendToShuEligible(to = APP.supportRecipient) {
     && String(to || "").trim().toLowerCase() === SHU_EASTER_EGG_ADDRESS;
 }
 
+function readShuInboxStore() {
+  try {
+    const value = JSON.parse(localStorage.getItem(SHU_INBOX_KEY) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function writeShuInboxStore(items) {
+  try {
+    localStorage.setItem(SHU_INBOX_KEY, JSON.stringify(items));
+  } catch (error) {
+    console.warn("Unable to save the cross-portal Shu inbox message:", error);
+  }
+}
+
+function storeFonziMessageForShu(sent) {
+  if (!sent || sent.subject !== "Send to Shu") return;
+  const messages = readShuInboxStore();
+  if (!messages.some((item) => item.id === sent.id)) {
+    messages.unshift({
+      id: sent.id,
+      from: "Fonzi",
+      to: SHU_EASTER_EGG_ADDRESS,
+      subject: "Found you",
+      body: "Found you",
+      createdAt: sent.createdAt || Date.now(),
+    });
+    writeShuInboxStore(messages);
+  }
+}
+
 function getFonziMessagesToShu() {
+  // Use a dedicated shared same-origin inbox so the message remains visible
+  // after switching from the Fonzi progress record to the Shu progress record.
+  const shared = readShuInboxStore();
   const state = loadProgress(FONZI_CODE);
-  return (Array.isArray(state?.supportSent) ? state.supportSent : [])
+  const legacy = (Array.isArray(state?.supportSent) ? state.supportSent : [])
     .filter((item) => item.subject === "Send to Shu")
-    .map((item) => ({ ...item, inboxType: "received", from: "Fonzi", subject: "Found you", unread: !APP.readReceivedMessageIds.includes(item.id) }));
+    .map((item) => ({
+      id: item.id,
+      from: "Fonzi",
+      to: item.to || SHU_EASTER_EGG_ADDRESS,
+      subject: "Found you",
+      body: "Found you",
+      createdAt: item.createdAt || Date.now(),
+    }));
+  const merged = new Map();
+  [...legacy, ...shared].forEach((item) => { if (item?.id) merged.set(item.id, item); });
+  const items = [...merged.values()].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+  // Migrate legacy messages automatically so new and old sends share one source.
+  writeShuInboxStore(items);
+  return items.map((item) => ({
+    ...item,
+    inboxType: "received",
+    from: "Fonzi",
+    subject: "Found you",
+    unread: !APP.readReceivedMessageIds.includes(item.id),
+  }));
 }
 
 function supportInboxItems() {
@@ -1018,6 +1081,9 @@ function bindSupport() {
       createdAt: Date.now(),
     };
     APP.supportSent.unshift(sent);
+    if (subject === "Send to Shu" && APP.activeCode === FONZI_CODE) {
+      storeFonziMessageForShu(sent);
+    }
     // After the first successful send, keep the official support address as the
     // default recipient. A one-off Send to Shu address must never replace it.
     APP.supportRecipient = SUPPORT_ADDRESS;
@@ -1459,7 +1525,9 @@ function downloadSecretNote() {
   link.click();
   link.remove();
 
-  recordRecentlyOpened("secret-note-download");
+  // The secret note is intentionally confined to Protected Vault. Do not add
+  // a Recently card or expose it in the ordinary Document/Home listings.
+  APP.recentlyOpened = APP.recentlyOpened.filter((item) => item.id !== "secret-note-download");
   saveSession();
   recordMissionThreeGlobalMilestone("secretNoteDownloaded");
   renderView(APP.currentView);
@@ -1585,6 +1653,14 @@ function applyState(state, { restoreView = true } = {}) {
     APP.pendingMissions = [];
     APP.missionUnread = false;
     APP.supportRecipient = "";
+    // The Shu portal has no Welcome Note or externally listed secret-note file.
+    // Remove legacy recent entries from previous builds as well.
+    APP.recentlyOpened = APP.recentlyOpened.filter((item) =>
+      item && !["welcome", "personnel", "secret-note-download", "subject-file"].includes(item.id)
+    );
+    if (["welcome", "personnel", "secret-note-download", "subject-file"].includes(APP.selectedDocument)) {
+      APP.selectedDocument = null;
+    }
   }
 
   // Migrate v17's automatically issued placeholder mission: it should only exist
