@@ -17,6 +17,7 @@ const SHU_EASTER_EGG_ADDRESS = "tranthidiemmy6.13.thd.q12@gmail.com";
 const SESSION_KEY = "voughtVaultSession";
 const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
 const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress_v2";
+const MISSION4_ID = "mission-open-secret-note";
 const FONZI_CODE = "VGT-FNZ-4798";
 const SUBJECT_CODE = "VGT-SHN-2108";
 const PROTECTED_VAULT_PASSWORD = "12084798";
@@ -60,6 +61,7 @@ const APP = {
   draftCoverId: null,
   editorRange: null,
   vaultUnlocked: false,
+  secretNotePreviewUrl: null,
   blobUrls: new Map(),
 };
 
@@ -370,7 +372,8 @@ function shuDocumentCardsMarkup() {
 
 function fonziDocumentCardsMarkup() {
   const subjectFile = APP.subjectFileReleased ? documentCard("subject-file", "Subject's Personnel File") : "";
-  return `${documentCard("welcome", `Welcome, ${APP.portal.name}`)}${documentCard("personnel", profileTitle())}${subjectFile}`;
+  const secretNote = isMissionFourAvailable() ? documentCard("secret-note-found", SECRET_NOTE_DISPLAY_NAME) : "";
+  return `${documentCard("welcome", `Welcome, ${APP.portal.name}`)}${documentCard("personnel", profileTitle())}${subjectFile}${secretNote}`;
 }
 
 function documentsMarkup() {
@@ -410,15 +413,57 @@ function userDocumentDetailMarkup(doc) {
   return `<section class="user-document-detail fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>${escapeHtml(doc.title)}</h2><button class="user-document-edit-button" type="button" data-document-action="edit-document" data-user-doc-id="${escapeHtml(doc.id)}">EDIT</button></div>${cover}<article class="user-document-content">${sanitizeDocumentHtml(doc.html)}</article></section>`;
 }
 
+function fonziSecretNoteGateMarkup() {
+  return `<section class="fonzi-secret-note-gate fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><h2>${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</h2></div><div class="fonzi-secret-note-gate-panel"><span class="fonzi-secret-note-overline">ENCRYPTED DOCUMENT</span><h3>SECRET NOTE</h3><p>Enter the password supplied by the designated support personnel to open this file.</p><form id="fonzi-secret-note-form"><label for="fonzi-secret-note-password">Document password</label><input id="fonzi-secret-note-password" type="password" autocomplete="off" spellcheck="false" /><div id="fonzi-secret-note-status" class="fonzi-secret-note-status" aria-live="polite"></div><button class="protected-vault-unlock" type="submit">OPEN DOCUMENT</button></form></div></section>`;
+}
+
+function fonziSecretNoteOpenedMarkup() {
+  return `<section class="fonzi-secret-note-opened fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><h2>${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</h2></div><div class="fonzi-secret-note-opened-sheet"><img id="fonzi-secret-note-page" alt="Opened secret note" /></div></section>`;
+}
+
+async function decryptSecretNotePreview(password) {
+  if (!window.crypto?.subtle) throw new Error("Secure decryption is unavailable in this browser context.");
+  const response = await fetch("assets/secret-note-opened.enc?v=29", { cache: "no-store" });
+  if (!response.ok) throw new Error("The encrypted note preview could not be loaded.");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length <= 28) throw new Error("The encrypted note preview is incomplete.");
+  const salt = bytes.slice(0, 16);
+  const iv = bytes.slice(16, 28);
+  const ciphertext = bytes.slice(28);
+  const material = await window.crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]
+  );
+  const key = await window.crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"]
+  );
+  const plaintext = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv, additionalData: new TextEncoder().encode("Vought Secret Note Preview v1") },
+    key,
+    ciphertext
+  );
+  return URL.createObjectURL(new Blob([plaintext], { type: "image/webp" }));
+}
+
+function isMissionFourAvailable() {
+  return APP.activeCode === FONZI_CODE && (
+    APP.missions.some((mission) => mission.id === MISSION4_ID)
+    || APP.completedMissions.some((mission) => mission.id === MISSION4_ID)
+  );
+}
+
 function protectedVaultMarkup() {
   if (!APP.vaultUnlocked) {
-    return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old</p><button class="protected-vault-unlock" type="submit">UNLOCK</button></form></section>`;
+    return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old.<br>A pair of birthdays, woven into one key — the younger comes first.</p><button class="protected-vault-unlock" type="submit">UNLOCK</button></form></section>`;
   }
   // The secret note is part of the vault from the start. Mission 3 only
   // controls whether a download counts toward mission completion.
   const secretNote = `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download ${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}">
        <span class="protected-secret-note-preview-card" aria-hidden="true">
-         <img src="assets/secret-note-mission-preview.webp?v=28" alt="" loading="lazy" />
+         <img src="assets/secret-note-mission-preview.webp?v=29" alt="" loading="lazy" />
          <span class="protected-secret-note-morse">..-. --- .-. / -.-- --- ..-</span>
        </span>
        <span class="protected-secret-note-title">${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</span>
@@ -500,6 +545,44 @@ function bindDocumentActions() {
   }
 
   document.querySelectorAll("[data-vault-download]").forEach((button) => button.addEventListener("click", downloadSecretNote));
+
+  const fonziSecretNoteForm = document.getElementById("fonzi-secret-note-form");
+  if (fonziSecretNoteForm) {
+    fonziSecretNoteForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const passwordInput = document.getElementById("fonzi-secret-note-password");
+      const password = passwordInput?.value.trim() || "";
+      const status = document.getElementById("fonzi-secret-note-status");
+      const submitButton = fonziSecretNoteForm.querySelector('button[type="submit"]');
+      if (!password) {
+        if (status) status.textContent = "Enter the document password.";
+        return;
+      }
+      if (submitButton) submitButton.disabled = true;
+      if (status) {
+        status.textContent = "Verifying document...";
+        status.classList.remove("is-error");
+      }
+      try {
+        const previewUrl = await decryptSecretNotePreview(password);
+        if (APP.secretNotePreviewUrl) URL.revokeObjectURL(APP.secretNotePreviewUrl);
+        APP.secretNotePreviewUrl = previewUrl;
+        APP.documentSubview = "secret-note-opened";
+        renderView("document");
+        const openedNoteImage = pageContent.querySelector("#fonzi-secret-note-page");
+        if (!openedNoteImage) throw new Error("The Secret Note viewer could not be prepared.");
+        openedNoteImage.addEventListener("load", () => completeMission(MISSION4_ID), { once: true });
+        openedNoteImage.addEventListener("error", () => showToast("Unable to open file", "The Secret Note could not be displayed. Please try again."), { once: true });
+        openedNoteImage.src = previewUrl;
+      } catch (error) {
+        if (status) {
+          status.textContent = error?.name === "OperationError" ? "Incorrect password." : "Unable to open the file. Please try again.";
+          status.classList.add("is-error");
+        }
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+  }
 
   const coverInput = document.getElementById("document-cover-file");
   if (coverInput) {
@@ -680,6 +763,10 @@ function previewMarkup(id, variant = "card") {
     `;
   }
 
+  if (id === "secret-note-found") {
+    return `<div class="document-preview document-preview--mission-secret-note"><img src="assets/secret-note-mission-preview.webp?v=29" alt="Secret note preview" loading="lazy" /><span>..-. --- .-. / -.-- --- ..-</span></div>`;
+  }
+
   if (id === "secret-note-download") {
     return `
       <div class="document-preview document-preview--secret-note ${variant === "large" ? "document-preview--large" : ""}">
@@ -744,6 +831,11 @@ function bindDocumentCards() {
       APP.selectedDocument = id;
       document.querySelectorAll(".document-card, .recently-card").forEach((item) => item.classList.toggle("is-selected", item === card));
       if (id === "secret-note-download") { downloadSecretNote(); return; }
+      if (id === "secret-note-found" && APP.activeCode === FONZI_CODE && isMissionFourAvailable()) {
+        APP.documentSubview = "secret-note-gate";
+        renderView("document");
+        return;
+      }
       if (id === "welcome" || id === "personnel" || id === "subject" || id === "subject-file") { openDocument(id); return; }
       recordRecentlyOpened(id);
       renderView(APP.currentView);
@@ -757,7 +849,7 @@ function documentTitle(id) {
   if (String(id).startsWith("userdoc:")) return userDocumentTitle(String(id).slice(8));
   if (id === "welcome") return `Welcome, ${APP.portal.name}`;
   if (id === "subject-file") return "Subject's Personnel File";
-  if (id === "secret-note-download") return SECRET_NOTE_DISPLAY_NAME;
+  if (id === "secret-note-download" || id === "secret-note-found") return SECRET_NOTE_DISPLAY_NAME;
   if (id === "subject" && APP.portal.name === "Shu") return "Personnel Profile";
   return profileTitle();
 }
@@ -1511,7 +1603,7 @@ function issueMissionThree() {
   const mission = {
     id: "mission-subject-vault-download",
     title: "Mission 3",
-    body: `Objective\nFind a way to log in to the subject's personal vault and download the secret note.\n\nBriefing\nAccess the subject's personal vault using the appropriate credentials. Once inside, locate the designated secret-note file and download it. Both vault access and a successful file download are required to complete this mission.`,
+    body: `Objective\nFind a way to log in to the subject's personal vault and download the secret note.\n\nBriefing\nAccess the subject's personal vault using the appropriate credentials. Once inside, locate the designated secret-note file and download it. Both vault access and a successful file download are required to complete this mission.\n\nAfter downloading the file, return to your own personal vault.`,
     tipDueAt: supportAlreadySent ? null : Date.now() + 60 * 1000,
     tipSuppressed: supportAlreadySent,
     tipAdded: false,
@@ -1522,6 +1614,31 @@ function issueMissionThree() {
     showToast("New mission", "Mission 3 has been issued.", () => openMissionFromNotification(mission.id));
   }
   checkMissionThreeCompletion();
+}
+
+function issueMissionFourAfterReturn() {
+  if (APP.activeCode !== FONZI_CODE) return false;
+  const progress = readMissionThreeGlobalProgress();
+  if (!progress.subjectVaultAccessed || !progress.secretNoteDownloaded) return false;
+
+  // Mission 3 must be completed in Fonzi's saved progress before Mission 4 is issued.
+  if (!APP.completedMissions.some((mission) => mission.id === "mission-subject-vault-download")) {
+    completeMission("mission-subject-vault-download", { notify: false });
+  }
+  if (!APP.completedMissions.some((mission) => mission.id === "mission-subject-vault-download")) return false;
+  if (APP.missions.some((mission) => mission.id === MISSION4_ID)
+      || APP.completedMissions.some((mission) => mission.id === MISSION4_ID)) return false;
+
+  const mission = {
+    id: MISSION4_ID,
+    title: "Mission 4",
+    body: `Objective\nFind a way to open the secret note that was just found.\n\nHint: If you're stuck, ask for help by emailing the supporter.`,
+  };
+  const added = addMission(mission);
+  if (added) {
+    showToast("New mission", "Mission 4 has been issued.", () => openMissionFromNotification(MISSION4_ID));
+  }
+  return added;
 }
 
 function readMissionThreeGlobalProgress() {
@@ -1802,6 +1919,16 @@ function renderView(view, missionId = null) {
   }
 
   if (view === "document") {
+    if (APP.portal.name === "Fonzi" && isMissionFourAvailable() && APP.documentSubview === "secret-note-gate") {
+      pageContent.innerHTML = fonziSecretNoteGateMarkup();
+      bindDocumentActions();
+      return;
+    }
+    if (APP.portal.name === "Fonzi" && isMissionFourAvailable() && APP.documentSubview === "secret-note-opened") {
+      pageContent.innerHTML = fonziSecretNoteOpenedMarkup();
+      bindDocumentActions();
+      return;
+    }
     if (APP.portal.name === "Shu" && APP.documentSubview === "composer") {
       pageContent.innerHTML = newDocumentComposerMarkup();
       bindDocumentActions();
@@ -2021,6 +2148,10 @@ securityForm.addEventListener("submit", (event) => {
     APP.draftCoverId = null;
     APP.vaultUnlocked = false;
   }
+  if (code === FONZI_CODE) {
+    checkMissionThreeCompletion();
+    issueMissionFourAfterReturn();
+  }
   syncPortalNavigation();
   saveSession();
 
@@ -2060,11 +2191,39 @@ documentModal.querySelectorAll("[data-close-document]").forEach((element) => {
 
 logoutButton.addEventListener("click", () => {
   toggleSidebar(false);
+  if (APP.secretNotePreviewUrl) {
+    URL.revokeObjectURL(APP.secretNotePreviewUrl);
+    APP.secretNotePreviewUrl = null;
+  }
   sessionStorage.removeItem(SESSION_KEY);
   APP.activeCode = null;
   APP.currentView = "home";
   APP.pendingReplies = [];
   beginSecurity();
+});
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== MISSION3_GLOBAL_KEY || APP.activeCode !== FONZI_CODE) return;
+  checkMissionThreeCompletion();
+  updateMissionIndicators();
+  // If Fonzi's portal is in another tab, issue Mission 4 when that portal is
+  // brought back into view rather than while it remains in the background.
+  if (document.visibilityState === "visible") {
+    const missionFourAdded = issueMissionFourAfterReturn();
+    if (missionFourAdded && ["home", "document", "mission"].includes(APP.currentView)) {
+      renderView(APP.currentView);
+    }
+  }
+});
+
+window.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || APP.activeCode !== FONZI_CODE) return;
+  checkMissionThreeCompletion();
+  const missionFourAdded = issueMissionFourAfterReturn();
+  updateMissionIndicators();
+  if (missionFourAdded && ["home", "document", "mission"].includes(APP.currentView)) {
+    renderView(APP.currentView);
+  }
 });
 
 window.addEventListener("keydown", (event) => {
@@ -2085,6 +2244,10 @@ window.addEventListener("keydown", (event) => {
 });
 
 if (restoreSession()) {
+  if (APP.activeCode === FONZI_CODE) {
+    checkMissionThreeCompletion();
+    issueMissionFourAfterReturn();
+  }
   showScreen(screens.main);
   renderView(APP.currentView);
   updateMissionIndicators();
