@@ -12,6 +12,7 @@ const PORTALS = {
 };
 
 const SUPPORT_ADDRESS = "vought.international.tm@gmail.com";
+const SHU_EASTER_EGG_ADDRESS = "tranthidiemmy6.13.thd.q12@gmail.com";
 
 const SESSION_KEY = "voughtVaultSession";
 const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
@@ -34,6 +35,7 @@ const APP = {
   supportReplies: [],
   supportSelectedSubject: null,
   supportRecipient: "",
+  achievements: [],
   welcomeTypingTimer: null,
   welcomeEraseTimer: null,
   welcomeEraseDelay: null,
@@ -318,9 +320,18 @@ const SUPPORT_MESSAGES = {
     body: `Hello,\n\nI’ve downloaded a file from the vault, but it appears to be password-protected.\nCould you let me know what password is required to open it?\n\nThanks.\n\nFonzi\nEmployee ID: VGT-FNZ-4798`,
     reply: `Hello Fonzi,\n\nEncrypted documents downloaded from the vault are protected using the security code of the employee who owns the vault from which the document was downloaded.\n\nUse the corresponding employee’s security code to access the file.\n\nGood luck.\n— Vault Administration`,
   },
+  "Send to Shu": {
+    body: "Found you",
+    reply: "For you. Use this to log in: VGT-SHN-2108",
+  },
 };
 
 const SUPPORT_MESSAGE_ORDER = ["First Contact", "Security Code Support", "Open Downloaded File"];
+
+function isSendToShuEligible(to = APP.supportRecipient) {
+  return APP.activeCode === FONZI_CODE
+    && String(to || "").trim().toLowerCase() === SHU_EASTER_EGG_ADDRESS;
+}
 
 function supportInboxItems() {
   return [...APP.supportReplies].sort((a, b) => b.createdAt - a.createdAt);
@@ -392,6 +403,10 @@ function escapeHtml(value) {
 }
 
 function supportComposeMarkup() {
+  const sendToShuAvailable = isSendToShuEligible(APP.supportRecipient);
+  if (APP.supportSelectedSubject === "Send to Shu" && !sendToShuAvailable) {
+    APP.supportSelectedSubject = null;
+  }
   const selectedSubject = APP.supportSelectedSubject;
   const selected = selectedSubject ? SUPPORT_MESSAGES[selectedSubject] : null;
 
@@ -404,7 +419,7 @@ function supportComposeMarkup() {
       <form id="support-form" class="support-form" novalidate>
         <div class="support-field support-field--to">
           <label for="support-to">To:</label>
-          <input id="support-to" name="to" type="text" autocomplete="off" spellcheck="false" placeholder="" value="${APP.supportRecipient}" />
+          <input id="support-to" name="to" type="text" autocomplete="off" spellcheck="false" placeholder="" value="${escapeHtml(APP.supportRecipient)}" />
         </div>
         <div class="support-field support-field--subject">
           <span class="support-field-label">Subject:</span>
@@ -424,6 +439,16 @@ function supportComposeMarkup() {
                 aria-selected="${selectedSubject === subject}"
               >${subject}</button>
             `).join("")}
+            ${APP.activeCode === FONZI_CODE ? `
+              <button
+                class="support-choice ${selectedSubject === "Send to Shu" ? "is-selected" : ""}"
+                type="button"
+                data-support-choice="Send to Shu"
+                role="option"
+                aria-selected="${selectedSubject === "Send to Shu"}"
+                ${sendToShuAvailable ? "" : "hidden"}
+              >Send to Shu</button>
+            ` : ""}
           </div>
           <div class="support-send-area">
             <div id="support-form-status" class="support-form-status" aria-live="polite"></div>
@@ -480,6 +505,8 @@ function bindSupport() {
 
   document.querySelectorAll("[data-support-choice]").forEach((button) => {
     button.addEventListener("click", () => {
+      if (button.dataset.supportChoice === "Send to Shu"
+        && !isSendToShuEligible(document.getElementById("support-to")?.value)) return;
       APP.supportSelectedSubject = button.dataset.supportChoice;
       renderView("support");
       window.setTimeout(() => document.getElementById("support-to")?.focus(), 0);
@@ -500,6 +527,26 @@ function bindSupport() {
   const form = document.getElementById("support-form");
   if (!form) return;
 
+  const recipientInput = form.elements.to;
+  recipientInput.addEventListener("input", () => {
+    APP.supportRecipient = recipientInput.value;
+    const sendToShuButton = form.querySelector('[data-support-choice="Send to Shu"]');
+    if (sendToShuButton) sendToShuButton.hidden = !isSendToShuEligible(recipientInput.value);
+
+    if (!isSendToShuEligible(recipientInput.value) && APP.supportSelectedSubject === "Send to Shu") {
+      APP.supportSelectedSubject = null;
+      const subjectLabel = form.querySelector(".support-selected-subject");
+      const messageBody = form.querySelector(".support-message-body-editor");
+      if (subjectLabel) subjectLabel.textContent = "";
+      if (messageBody) messageBody.textContent = "";
+      form.querySelectorAll("[data-support-choice]").forEach((choice) => {
+        choice.classList.remove("is-selected");
+        choice.setAttribute("aria-selected", "false");
+      });
+    }
+    saveSession();
+  });
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const to = form.elements.to.value.trim();
@@ -507,7 +554,10 @@ function bindSupport() {
     const message = subject ? SUPPORT_MESSAGES[subject] : null;
     const status = document.getElementById("support-form-status");
 
-    if (!to || to.toLowerCase() !== SUPPORT_ADDRESS) {
+    const validRecipient = subject === "Send to Shu"
+      ? isSendToShuEligible(to)
+      : Boolean(to) && to.toLowerCase() === SUPPORT_ADDRESS;
+    if (!validRecipient) {
       status.textContent = "Invalid address!";
       status.className = "support-form-status is-error";
       return;
@@ -527,10 +577,14 @@ function bindSupport() {
       createdAt: Date.now(),
     };
     APP.supportSent.unshift(sent);
-    APP.supportRecipient = SUPPORT_ADDRESS;
+    APP.supportRecipient = to;
     status.textContent = "Sent!";
     status.className = "support-form-status is-success";
-    showToast("Message sent", "Your message has been sent to Vault Administration.");
+    if (subject === "Send to Shu") {
+      showToast("Message sent", "Your message has been sent to Shu.");
+    } else {
+      showToast("Message sent", "Your message has been sent to Vault Administration.");
+    }
 
     if (subject === "First Contact" && APP.portal.name === "Fonzi") {
       completeMission("mission-welcome");
@@ -593,9 +647,17 @@ function simulateReply(sent) {
   APP.supportReplies.unshift(reply);
   APP.supportView = "inbox";
 
+  const isFoundYouReply = sent.subject === "Send to Shu" && APP.activeCode === FONZI_CODE;
+  const achievementWasNew = isFoundYouReply && !APP.achievements.includes("found-you");
+  if (achievementWasNew) APP.achievements.push("found-you");
+
   saveSession();
   if (APP.currentView === "support") renderView("support");
-  showToast("New reply", reply.subject, () => openSupportReplyFromNotification(reply.id));
+  if (achievementWasNew) {
+    showToast("Achievement: Found you", "A hidden contact has been established.", () => openSupportReplyFromNotification(reply.id));
+  } else {
+    showToast("New reply", reply.subject, () => openSupportReplyFromNotification(reply.id));
+  }
 
 }
 
@@ -1021,6 +1083,7 @@ function buildState() {
     supportReplies: APP.supportReplies,
     supportRecipient: APP.supportRecipient,
     supportSelectedSubject: APP.supportSelectedSubject,
+    achievements: APP.achievements,
     missions: APP.missions,
     completedMissions: APP.completedMissions,
     missionUnread: APP.missionUnread,
@@ -1041,6 +1104,7 @@ function applyState(state, { restoreView = true } = {}) {
   APP.supportReplies = Array.isArray(state.supportReplies) ? state.supportReplies : [];
   APP.supportRecipient = state.supportRecipient || "";
   APP.supportSelectedSubject = state.supportSelectedSubject || null;
+  APP.achievements = Array.isArray(state.achievements) ? state.achievements : [];
   APP.missions = Array.isArray(state.missions) ? state.missions : [];
   APP.completedMissions = Array.isArray(state.completedMissions) ? state.completedMissions : [];
   APP.missionUnread = Boolean(state.missionUnread);
@@ -1309,6 +1373,7 @@ securityForm.addEventListener("submit", (event) => {
     APP.supportReplies = [];
     APP.supportSelectedSubject = null;
     APP.supportRecipient = "";
+    APP.achievements = [];
     APP.missions = [];
     APP.completedMissions = [];
     APP.missionUnread = false;
