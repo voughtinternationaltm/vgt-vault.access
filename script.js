@@ -19,6 +19,7 @@ const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
 const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress_v2";
 const FONZI_CODE = "VGT-FNZ-4798";
 const SUBJECT_CODE = "VGT-SHN-2108";
+const PROTECTED_VAULT_PASSWORD = "12084798";
 const DOCUMENT_DB_NAME = "voughtVaultDocuments";
 const DOCUMENT_DB_STORE = "files";
 const SHU_INBOX_KEY = "voughtShuInboxMessages_v1";
@@ -82,6 +83,16 @@ const sidebarBackdrop = document.getElementById("sidebar-backdrop");
 const documentModal = document.getElementById("document-modal");
 const documentClose = document.getElementById("document-close");
 const toastContainer = document.getElementById("toast-container");
+
+pageContent.addEventListener("click", (event) => {
+  if (!APP.documentMenuOpen) return;
+  if (event.target.closest(".document-section-heading, .document-quick-menu")) return;
+  pageContent.querySelector(".document-quick-menu")?.remove();
+  APP.documentMenuOpen = false;
+  const trigger = pageContent.querySelector(".document-plus-button");
+  trigger?.setAttribute("aria-expanded", "false");
+  trigger?.classList.remove("is-open");
+});
 
 const allNavigationButtons = () => [...document.querySelectorAll("[data-view]")];
 
@@ -299,12 +310,58 @@ function userDocumentCardMarkup(doc, recent = false) {
 
 function documentPlusButtonMarkup() {
   if (APP.portal.name !== "Shu") return "";
-  return `<button class="document-plus-button" type="button" data-document-action="toggle-menu" aria-label="Create or open a document">+</button>`;
+  return `<button class="document-plus-button" type="button" data-document-action="toggle-menu" aria-label="Create or open a document" aria-expanded="false">+</button>`;
 }
 
 function documentQuickMenuMarkup() {
   if (APP.portal.name !== "Shu" || !APP.documentMenuOpen) return "";
   return `<div class="document-quick-menu"><button type="button" data-document-action="protected-vault">Protected Vault</button><button type="button" data-document-action="new-document">New Document</button></div>`;
+}
+
+// The plus menu is updated in place. Re-rendering the entire Home/Document
+// view here was causing a visible hitch because it rebuilt cards and listeners.
+function toggleDocumentQuickMenu(triggerButton) {
+  const existingMenu = pageContent.querySelector(".document-quick-menu");
+  if (existingMenu) {
+    existingMenu.remove();
+    APP.documentMenuOpen = false;
+    triggerButton.setAttribute("aria-expanded", "false");
+    triggerButton.classList.remove("is-open");
+    return;
+  }
+
+  const heading = triggerButton.closest(".document-section-heading");
+  if (!heading) return;
+
+  const menu = document.createElement("div");
+  menu.className = "document-quick-menu";
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", "Document actions");
+  menu.innerHTML = `
+    <button type="button" data-quick-document-action="protected-vault">Protected Vault</button>
+    <button type="button" data-quick-document-action="new-document">New Document</button>
+  `;
+  heading.insertAdjacentElement("afterend", menu);
+  APP.documentMenuOpen = true;
+  triggerButton.setAttribute("aria-expanded", "true");
+  triggerButton.classList.add("is-open");
+
+  menu.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-quick-document-action]");
+    if (!choice) return;
+    event.stopPropagation();
+    APP.documentMenuOpen = false;
+    if (choice.dataset.quickDocumentAction === "protected-vault") {
+      APP.documentSubview = "vault";
+      APP.vaultUnlocked = false;
+    } else {
+      APP.documentSubview = "composer";
+      APP.editingDocumentId = null;
+      APP.draftCoverId = null;
+      APP.editorRange = null;
+    }
+    renderView("document");
+  });
 }
 
 function shuDocumentCardsMarkup() {
@@ -357,14 +414,14 @@ function protectedVaultMarkup() {
   if (!APP.vaultUnlocked) {
     return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old</p><button class="protected-vault-unlock" type="submit">UNLOCK</button></form></section>`;
   }
-  const secretNote = isMissionThreeReleased()
-    ? `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download secret note">
-         <span class="protected-secret-note-kicker">PROTECTED DOCUMENT</span>
-         <span class="protected-secret-note-preview" aria-label="For you in Morse code">..-. --- .-. / -.-- --- ..-</span>
-         <span class="protected-secret-note-title">SECRET NOTE</span>
-         <span class="protected-secret-note-action">DOWNLOAD FILE</span>
-       </button>`
-    : `<div class="protected-vault-empty">No protected documents are currently available.</div>`;
+  // The secret note is part of the vault from the start. Mission 3 only
+  // controls whether a download counts toward mission completion.
+  const secretNote = `<button class="protected-secret-note" type="button" data-vault-download aria-label="Download secret note">
+       <span class="protected-secret-note-kicker">PROTECTED DOCUMENT</span>
+       <span class="protected-secret-note-preview" aria-label="For you in Morse code">..-. --- .-. / -.-- --- ..-</span>
+       <span class="protected-secret-note-title">SECRET NOTE</span>
+       <span class="protected-secret-note-action">DOWNLOAD FILE</span>
+     </button>`;
   return `<section class="protected-vault-content fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>PROTECTED VAULT</h2></div>${secretNote}</section>`;
 }
 
@@ -373,8 +430,7 @@ function bindDocumentActions() {
     button.addEventListener("click", async () => {
       const action = button.dataset.documentAction;
       if (action === "toggle-menu") {
-        APP.documentMenuOpen = !APP.documentMenuOpen;
-        renderView(APP.currentView);
+        toggleDocumentQuickMenu(button);
       } else if (action === "new-document") {
         APP.documentMenuOpen = false;
         APP.documentSubview = "composer";
@@ -428,13 +484,16 @@ function bindDocumentActions() {
       event.preventDefault();
       const value = document.getElementById("protected-vault-password").value.trim();
       const status = document.getElementById("protected-vault-status");
-      if (!/^\d{8}$/.test(value)) {
-        status.textContent = "Enter an 8-digit password.";
+      if (value !== PROTECTED_VAULT_PASSWORD) {
+        status.textContent = "Incorrect password.";
         status.classList.add("is-error");
         return;
       }
       APP.vaultUnlocked = true;
       APP.documentSubview = "vault-open";
+      if (isMissionThreeReleased()) {
+        recordMissionThreeGlobalMilestone("subjectVaultAccessed");
+      }
       renderView("document");
     });
   }
@@ -1506,13 +1565,17 @@ function checkMissionThreeCompletion() {
     return;
   }
 
-  if (completeSavedFonziMissionThree() && APP.activeCode !== SUBJECT_CODE) {
+  if (completeSavedFonziMissionThree()) {
     showToast("Mission completed", "Mission 3 has been completed. Both required conditions have been met.");
   }
 }
 
 function downloadSecretNote() {
-  if (APP.activeCode !== SUBJECT_CODE || !isMissionThreeReleased()) return;
+  if (APP.activeCode !== SUBJECT_CODE) return;
+
+  // The file is present in the Protected Vault from the beginning. A download
+  // made before Mission 3 is released is allowed, but does not count toward it.
+  const countsTowardMissionThree = isMissionThreeReleased();
 
   // The actual PDF is AES-256 encrypted. The browser downloads the original
   // encrypted bytes; the recipient must enter the subject's security code
@@ -1529,8 +1592,9 @@ function downloadSecretNote() {
   // a Recently card or expose it in the ordinary Document/Home listings.
   APP.recentlyOpened = APP.recentlyOpened.filter((item) => item.id !== "secret-note-download");
   saveSession();
-  recordMissionThreeGlobalMilestone("secretNoteDownloaded");
-  renderView(APP.currentView);
+  if (countsTowardMissionThree) {
+    recordMissionThreeGlobalMilestone("secretNoteDownloaded");
+  }
 }
 
 function openMissionFromNotification(id) {
@@ -1713,6 +1777,7 @@ function restoreSession() {
 }
 
 function renderView(view, missionId = null) {
+  APP.documentMenuOpen = false;
   if (view === "mission" && APP.portal.name === "Shu") view = "home";
   APP.currentView = view;
   setActiveNavigation(view);
