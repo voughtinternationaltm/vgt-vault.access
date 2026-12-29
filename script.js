@@ -19,6 +19,8 @@ const PROGRESS_KEY_PREFIX = "voughtVaultProgress:";
 const MISSION3_GLOBAL_KEY = "voughtMission3GlobalProgress_v2";
 const FONZI_CODE = "VGT-FNZ-4798";
 const SUBJECT_CODE = "VGT-SHN-2108";
+const DOCUMENT_DB_NAME = "voughtVaultDocuments";
+const DOCUMENT_DB_STORE = "files";
 const SECRET_NOTE_DISPLAY_NAME = "--. ..- .. / .- -. .... / -.. --- / -.. .- -. --. / --. .... . -";
 // Forward slashes are not valid in file names on common desktop operating systems.
 // Use a visually similar division slash in the actual downloaded filename.
@@ -48,6 +50,15 @@ const APP = {
   subjectFileReleased: false,
   subjectFileOpened: false,
   openDocumentId: null,
+  userDocuments: [],
+  readReceivedMessageIds: [],
+  documentSubview: "list",
+  documentMenuOpen: false,
+  editingDocumentId: null,
+  draftCoverId: null,
+  editorRange: null,
+  vaultUnlocked: false,
+  blobUrls: new Map(),
 };
 
 const screens = {
@@ -161,7 +172,422 @@ function profileTitle() {
   return APP.portal.profileLabel;
 }
 
+function syncPortalNavigation() {
+  const isShu = APP.portal?.name === "Shu";
+  document.querySelectorAll('[data-view="mission"]').forEach((button) => {
+    button.hidden = isShu;
+  });
+  if (isShu) {
+    APP.missions = [];
+    APP.completedMissions = [];
+    APP.pendingMissions = [];
+    APP.missionUnread = false;
+    document.querySelectorAll(".mission-notification-dot").forEach((dot) => dot.classList.remove("is-visible"));
+  }
+}
+
+let documentDbPromise;
+function openDocumentDb() {
+  if (documentDbPromise) return documentDbPromise;
+  documentDbPromise = new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("This browser does not support local document storage."));
+      return;
+    }
+    const request = indexedDB.open(DOCUMENT_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(DOCUMENT_DB_STORE)) db.createObjectStore(DOCUMENT_DB_STORE, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open document storage."));
+  });
+  return documentDbPromise;
+}
+
+function makeLocalId(prefix = "file") {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+async function storeDocumentFile(file) {
+  const db = await openDocumentDb();
+  const id = makeLocalId("asset");
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(DOCUMENT_DB_STORE, "readwrite");
+    tx.objectStore(DOCUMENT_DB_STORE).put({ id, name: file.name || "Uploaded file", type: file.type || "application/octet-stream", blob: file, size: file.size, createdAt: Date.now() });
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error("Could not save the uploaded file."));
+    tx.onabort = () => reject(tx.error || new Error("The file upload was cancelled."));
+  });
+  return id;
+}
+
+async function getDocumentFile(id) {
+  if (!id) return null;
+  const db = await openDocumentDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(DOCUMENT_DB_STORE, "readonly").objectStore(DOCUMENT_DB_STORE).get(id);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error || new Error("Could not read the stored file."));
+  });
+}
+
+async function getDocumentBlobUrl(id) {
+  if (APP.blobUrls.has(id)) return APP.blobUrls.get(id);
+  const stored = await getDocumentFile(id);
+  if (!stored?.blob) return null;
+  const url = URL.createObjectURL(stored.blob);
+  APP.blobUrls.set(id, url);
+  return url;
+}
+
+async function hydrateDocumentMedia(root = pageContent) {
+  if (!root) return;
+  const nodes = [...root.querySelectorAll("[data-vought-blob]")];
+  await Promise.all(nodes.map(async (node) => {
+    const id = node.dataset.voughtBlob;
+    try {
+      const url = await getDocumentBlobUrl(id);
+      if (!url || !node.isConnected) return;
+      if (node.tagName === "IMG") node.src = url;
+      else if (node.tagName === "A") {
+        node.href = url;
+        node.download = node.dataset.voughtName || "download";
+        node.target = "_blank";
+        node.rel = "noopener";
+      }
+    } catch (error) {
+      console.warn("Unable to load a saved document attachment:", error);
+    }
+  }));
+}
+
+function sanitizeDocumentHtml(html) {
+  const parsed = new DOMParser().parseFromString(`<div>${String(html || "")}</div>`, "text/html");
+  const root = parsed.body.firstElementChild;
+  root.querySelectorAll("script,style,iframe,object,embed,form,input,button,textarea,video,audio,link,meta").forEach((node) => node.remove());
+  root.querySelectorAll("*").forEach((node) => {
+    [...node.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim().toLowerCase();
+      if (name.startsWith("on") || ((name === "href" || name === "src") && value.startsWith("javascript:"))) node.removeAttribute(attribute.name);
+    });
+    if (node.hasAttribute("data-vought-blob")) {
+      node.removeAttribute("src");
+      node.removeAttribute("href");
+    }
+  });
+  return root.innerHTML;
+}
+
+function userDocumentById(id) {
+  return APP.userDocuments.find((item) => item.id === id) || null;
+}
+
+function userDocumentTitle(id) {
+  return userDocumentById(id)?.title || "Untitled Document";
+}
+
+function userDocumentCardMarkup(doc, recent = false) {
+  const cover = doc.coverId
+    ? `<img data-vought-blob="${escapeHtml(doc.coverId)}" alt="Cover for ${escapeHtml(doc.title)}" loading="lazy" />`
+    : `<div class="user-document-cover-placeholder"><span>VOUGHT DOCUMENT</span><strong>${escapeHtml(doc.title || "Untitled Document")}</strong></div>`;
+  const cls = recent ? "recently-card user-document-card" : "document-card user-document-card";
+  return `<button class="${cls}" type="button" data-user-doc-id="${escapeHtml(doc.id)}"><div class="document-preview user-document-preview">${cover}</div><span class="document-title">${escapeHtml(doc.title || "Untitled Document")}</span></button>`;
+}
+
+function documentPlusButtonMarkup() {
+  if (APP.portal.name !== "Shu") return "";
+  return `<button class="document-plus-button" type="button" data-document-action="toggle-menu" aria-label="Create or open a document">+</button>`;
+}
+
+function documentQuickMenuMarkup() {
+  if (APP.portal.name !== "Shu" || !APP.documentMenuOpen) return "";
+  return `<div class="document-quick-menu"><button type="button" data-document-action="protected-vault">Protected Vault</button><button type="button" data-document-action="new-document">New Document</button></div>`;
+}
+
+function shuDocumentCardsMarkup() {
+  return `${documentCard("subject", "Personnel Profile")}${APP.userDocuments.map((doc) => userDocumentCardMarkup(doc)).join("")}`;
+}
+
+function fonziDocumentCardsMarkup() {
+  const subjectFile = APP.subjectFileReleased ? documentCard("subject-file", "Subject's Personnel File") : "";
+  return `${documentCard("welcome", `Welcome, ${APP.portal.name}`)}${documentCard("personnel", profileTitle())}${subjectFile}`;
+}
+
+function documentsMarkup() {
+  return `<div class="documents-grid">${APP.portal.name === "Shu" ? shuDocumentCardsMarkup() : fonziDocumentCardsMarkup()}</div>`;
+}
+
+function newDocumentComposerMarkup() {
+  const existing = APP.editingDocumentId ? userDocumentById(APP.editingDocumentId) : null;
+  const coverId = APP.draftCoverId || existing?.coverId || "";
+  const cover = coverId
+    ? `<img id="document-cover-preview" data-vought-blob="${escapeHtml(coverId)}" alt="Document cover preview" />`
+    : `<div id="document-cover-preview" class="document-cover-empty"><span>UPLOAD COVER IMAGE</span><strong>＋</strong></div>`;
+  return `
+    <section class="document-editor-page fade-in">
+      <div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>NEW DOCUMENT</h2></div>
+      <div class="document-cover-upload-wrap"><button class="document-cover-upload" type="button" data-document-action="cover-upload">${cover}</button><input id="document-cover-file" type="file" accept="image/*" hidden /></div>
+      <input id="document-editor-title" class="document-editor-title" type="text" placeholder="Title" maxlength="160" value="${escapeHtml(existing?.title || "")}" />
+      <div class="document-editor-toolbar" role="toolbar" aria-label="Document formatting">
+        <select id="document-font-select" aria-label="Font"><option value="Tektur">Tektur</option><option value="Arial">Arial</option><option value="Georgia">Georgia</option><option value="Courier New">Courier New</option><option value="Times New Roman">Times New Roman</option></select>
+        <span class="document-toolbar-divider"></span>
+        <button type="button" data-editor-command="bold" aria-label="Bold"><strong>B</strong></button>
+        <button type="button" data-editor-command="italic" aria-label="Italic"><em>I</em></button>
+        <button type="button" data-editor-command="strikeThrough" aria-label="Strikethrough"><s>S</s></button>
+        <span class="document-toolbar-divider"></span>
+        <button type="button" data-document-action="attachment-upload" aria-label="Upload a file" title="Upload a file">↥</button>
+        <button type="button" data-document-action="save-draft" aria-label="Save document" title="Save">▣</button>
+        <input id="document-attachment-files" type="file" multiple hidden />
+      </div>
+      <div id="document-editor-content" class="document-rich-editor" contenteditable="true" data-placeholder="Write your document here...">${existing ? existing.html : ""}</div>
+      <div class="document-editor-footer"><span id="document-editor-status" aria-live="polite"></span><button type="button" class="document-establish-button" data-document-action="establish">ESTABLISH</button></div>
+    </section>
+  `;
+}
+
+function userDocumentDetailMarkup(doc) {
+  const cover = doc.coverId ? `<div class="user-document-detail-cover"><img data-vought-blob="${escapeHtml(doc.coverId)}" alt="${escapeHtml(doc.title)} cover" /></div>` : "";
+  return `<section class="user-document-detail fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>${escapeHtml(doc.title)}</h2><button class="user-document-edit-button" type="button" data-document-action="edit-document" data-user-doc-id="${escapeHtml(doc.id)}">EDIT</button></div>${cover}<article class="user-document-content">${sanitizeDocumentHtml(doc.html)}</article></section>`;
+}
+
+function protectedVaultMarkup() {
+  if (!APP.vaultUnlocked) {
+    return `<section class="protected-vault-screen fade-in"><div class="security-watermark" aria-hidden="true"><svg viewBox="0 0 550 393" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M23 26H158L258 219L194 343L23 26Z"/><path fill="currentColor" d="M195 26H531L347 379H214L364 95H230L195 26Z"/></svg></div><form id="protected-vault-form" class="protected-vault-form"><button class="support-back-button" type="button" data-document-action="back" aria-label="Back to documents">←</button><label for="protected-vault-password">Password</label><input id="protected-vault-password" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /><div id="protected-vault-status" class="protected-vault-status" aria-live="polite"></div><p class="protected-vault-hint">Hint: M/D/YY. 8 digits. Young to Old</p></form></section>`;
+  }
+  const secretNote = isMissionThreeReleased() ? `<button class="protected-secret-note" type="button" data-vault-download><span>PERSONAL VAULT</span><strong>${escapeHtml(SECRET_NOTE_DISPLAY_NAME)}</strong><i>DOWNLOAD SECRET NOTE</i></button>` : `<div class="protected-vault-empty">No protected documents are currently available.</div>`;
+  return `<section class="protected-vault-content fade-in"><div class="document-editor-head"><button class="support-back-button" type="button" data-document-action="back">←</button><h2>PROTECTED VAULT</h2></div>${secretNote}</section>`;
+}
+
+function bindDocumentActions() {
+  document.querySelectorAll("[data-document-action]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const action = button.dataset.documentAction;
+      if (action === "toggle-menu") {
+        APP.documentMenuOpen = !APP.documentMenuOpen;
+        renderView(APP.currentView);
+      } else if (action === "new-document") {
+        APP.documentMenuOpen = false;
+        APP.documentSubview = "composer";
+        APP.editingDocumentId = null;
+        APP.draftCoverId = null;
+        APP.editorRange = null;
+        renderView("document");
+      } else if (action === "protected-vault") {
+        APP.documentMenuOpen = false;
+        APP.documentSubview = "vault";
+        APP.vaultUnlocked = false;
+        renderView("document");
+      } else if (action === "back") {
+        APP.documentSubview = "list";
+        APP.documentMenuOpen = false;
+        renderView("document");
+      } else if (action === "cover-upload") {
+        document.getElementById("document-cover-file")?.click();
+      } else if (action === "attachment-upload") {
+        rememberDocumentEditorRange();
+        document.getElementById("document-attachment-files")?.click();
+      } else if (action === "save-draft") {
+        await saveUserDocument(false);
+      } else if (action === "establish") {
+        await saveUserDocument(true);
+      } else if (action === "edit-document") {
+        APP.editingDocumentId = button.dataset.userDocId;
+        APP.draftCoverId = userDocumentById(APP.editingDocumentId)?.coverId || null;
+        APP.editorRange = null;
+        APP.documentSubview = "composer";
+        renderView("document");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-user-doc-id]").forEach((card) => {
+    if (card.dataset.documentAction) return;
+    card.addEventListener("click", () => {
+      const id = card.dataset.userDocId;
+      const doc = userDocumentById(id);
+      if (!doc) return;
+      recordRecentlyOpened(`userdoc:${id}`);
+      APP.documentSubview = `view:${id}`;
+      renderView("document");
+    });
+  });
+
+  const vaultForm = document.getElementById("protected-vault-form");
+  if (vaultForm) {
+    vaultForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = document.getElementById("protected-vault-password").value.trim();
+      const status = document.getElementById("protected-vault-status");
+      if (!/^\d{8}$/.test(value)) {
+        status.textContent = "Enter an 8-digit password.";
+        status.classList.add("is-error");
+        return;
+      }
+      APP.vaultUnlocked = true;
+      APP.documentSubview = "vault-open";
+      renderView("document");
+    });
+  }
+
+  document.querySelectorAll("[data-vault-download]").forEach((button) => button.addEventListener("click", downloadSecretNote));
+
+  const coverInput = document.getElementById("document-cover-file");
+  if (coverInput) {
+    coverInput.addEventListener("change", async () => {
+      const file = coverInput.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        showToast("Unsupported cover", "Please choose an image file for the cover.");
+        return;
+      }
+      try {
+        APP.draftCoverId = await storeDocumentFile(file);
+        const url = await getDocumentBlobUrl(APP.draftCoverId);
+        const preview = document.getElementById("document-cover-preview");
+        if (preview) {
+          if (preview.tagName === "IMG") preview.src = url;
+          else preview.outerHTML = `<img id="document-cover-preview" src="${url}" alt="Document cover preview" />`;
+        }
+        showToast("Cover uploaded", file.name);
+      } catch (error) { showToast("Upload failed", error.message || "Could not save the cover image."); }
+    });
+  }
+
+  const attachmentInput = document.getElementById("document-attachment-files");
+  if (attachmentInput) {
+    attachmentInput.addEventListener("change", async () => {
+      const files = [...(attachmentInput.files || [])];
+      for (const file of files) {
+        try {
+          const id = await storeDocumentFile(file);
+          const safeName = escapeHtml(file.name || "Uploaded file");
+          if (file.type.startsWith("image/")) {
+            insertDocumentHtmlAtCursor(`<img class="document-inline-image" data-vought-blob="${id}" data-vought-name="${safeName}" alt="${safeName}" />`);
+          } else {
+            insertDocumentHtmlAtCursor(`<a class="document-inline-attachment" data-vought-blob="${id}" data-vought-name="${safeName}" href="#">${safeName}</a>`);
+          }
+        } catch (error) { showToast("Upload failed", `${file.name}: ${error.message || "Could not save file."}`); }
+      }
+      attachmentInput.value = "";
+      hydrateDocumentMedia(document.getElementById("document-editor-content"));
+    });
+  }
+
+  const editor = document.getElementById("document-editor-content");
+  if (editor) {
+    ["keyup", "mouseup", "input", "focus"].forEach((eventName) => editor.addEventListener(eventName, rememberDocumentEditorRange));
+    editor.addEventListener("input", () => {
+      const status = document.getElementById("document-editor-status");
+      if (status) status.textContent = "Unsaved changes";
+    });
+  }
+
+  document.querySelectorAll("[data-editor-command]").forEach((button) => button.addEventListener("click", () => {
+    const editor = document.getElementById("document-editor-content");
+    if (editor) {
+      editor.focus();
+      const selection = window.getSelection();
+      if (APP.editorRange && selection) {
+        selection.removeAllRanges();
+        selection.addRange(APP.editorRange);
+      }
+    }
+    document.execCommand(button.dataset.editorCommand, false, null);
+    rememberDocumentEditorRange();
+  }));
+  const fontSelect = document.getElementById("document-font-select");
+  if (fontSelect) fontSelect.addEventListener("change", () => {
+    const editor = document.getElementById("document-editor-content");
+    editor?.focus();
+    const selection = window.getSelection();
+    if (APP.editorRange && selection) {
+      selection.removeAllRanges();
+      selection.addRange(APP.editorRange);
+    }
+    document.execCommand("fontName", false, fontSelect.value);
+    rememberDocumentEditorRange();
+  });
+}
+
+function rememberDocumentEditorRange() {
+  const editor = document.getElementById("document-editor-content");
+  const selection = window.getSelection();
+  if (!editor || !selection || !selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  if (editor.contains(range.commonAncestorContainer)) APP.editorRange = range.cloneRange();
+}
+
+function insertDocumentHtmlAtCursor(html) {
+  const editor = document.getElementById("document-editor-content");
+  if (!editor) return;
+  const selection = window.getSelection();
+  let range = null;
+  if (APP.editorRange && editor.contains(APP.editorRange.commonAncestorContainer)) {
+    range = APP.editorRange.cloneRange();
+  } else if (selection?.rangeCount) {
+    const current = selection.getRangeAt(0);
+    if (editor.contains(current.commonAncestorContainer)) range = current.cloneRange();
+  }
+  editor.focus();
+  if (!range) {
+    editor.insertAdjacentHTML("beforeend", html);
+    rememberDocumentEditorRange();
+    return;
+  }
+  range.deleteContents();
+  const fragment = range.createContextualFragment(html);
+  const last = fragment.lastChild;
+  range.insertNode(fragment);
+  if (last && selection) {
+    range.setStartAfter(last);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    APP.editorRange = range.cloneRange();
+  }
+}
+
+async function saveUserDocument(establish = false) {
+  const titleInput = document.getElementById("document-editor-title");
+  const editor = document.getElementById("document-editor-content");
+  const status = document.getElementById("document-editor-status");
+  const title = titleInput?.value.trim() || "";
+  if (!title) {
+    if (status) status.textContent = "Enter a title before saving.";
+    titleInput?.focus();
+    return;
+  }
+  const existing = APP.editingDocumentId ? userDocumentById(APP.editingDocumentId) : null;
+  const id = existing?.id || makeLocalId("document");
+  const html = sanitizeDocumentHtml(editor?.innerHTML || "");
+  const updated = {
+    id, title, html,
+    coverId: APP.draftCoverId || existing?.coverId || null,
+    established: Boolean(establish || existing?.established),
+    createdAt: existing?.createdAt || Date.now(),
+    updatedAt: Date.now(),
+  };
+  if (existing) APP.userDocuments = APP.userDocuments.map((item) => item.id === id ? updated : item);
+  else APP.userDocuments.unshift(updated);
+  APP.editingDocumentId = id;
+  saveSession();
+  if (establish) {
+    APP.documentSubview = "list";
+    APP.draftCoverId = null;
+    showToast("Document established", `${title} has been saved to Document.`);
+    renderView("document");
+  } else {
+    if (status) status.textContent = "Saved";
+    showToast("Document saved", title);
+  }
+}
+
 function previewMarkup(id, variant = "card") {
+  if (id === "subject" && APP.portal.name === "Shu") {
+    return `<div class="document-preview document-preview--pdf ${variant === "large" ? "document-preview--large" : ""}"><img src="assets/subject-personnel-file-preview.webp" alt="Personnel Profile cover" loading="lazy" /></div>`;
+  }
   if (id === "personnel" || id === "subject") {
     return `
       <div class="document-preview document-preview--pdf ${variant === "large" ? "document-preview--large" : ""}">
@@ -221,20 +647,14 @@ function documentCard(id, title, enabled = true) {
 }
 
 function renderRecently() {
-  if (!APP.recentlyOpened.length) {
-    return `<div class="empty-state">Open a file to start</div>`;
-  }
-
-  return `
-    <div class="recently-grid">
-      ${APP.recentlyOpened.map((item) => `
-        <button class="recently-card" type="button" data-document-id="${item.id}">
-          ${previewMarkup(item.id)}
-          <span class="document-title">${item.title}</span>
-        </button>
-      `).join("")}
-    </div>
-  `;
+  if (!APP.recentlyOpened.length) return `<div class="empty-state">Open a file to start</div>`;
+  return `<div class="recently-grid">${APP.recentlyOpened.map((item) => {
+    if (String(item.id).startsWith("userdoc:")) {
+      const doc = userDocumentById(String(item.id).slice(8));
+      return doc ? userDocumentCardMarkup(doc, true) : "";
+    }
+    return `<button class="recently-card" type="button" data-document-id="${escapeHtml(item.id)}">${previewMarkup(item.id)}<span class="document-title">${escapeHtml(item.title)}</span></button>`;
+  }).join("")}</div>`;
 }
 
 function isMissionThreeReleased() {
@@ -248,53 +668,29 @@ function isMissionThreeReleased() {
   return active || completed;
 }
 
-function documentsMarkup() {
-  const profile = profileId();
-  const subjectFile = APP.portal.name === "Fonzi" && APP.subjectFileReleased
-    ? documentCard("subject-file", "Subject's Personnel File")
-    : "";
-  const secretNote = APP.portal.name === "Shu" && isMissionThreeReleased()
-    ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME)
-    : "";
-  return `
-    <div class="documents-grid">
-      ${documentCard("welcome", `Welcome, ${APP.portal.name}`)}
-      ${documentCard(profile, profileTitle())}
-      ${subjectFile}
-      ${secretNote}
-    </div>
-  `;
-}
 
 function bindDocumentCards() {
   document.querySelectorAll("[data-document-id]").forEach((card) => {
     card.addEventListener("click", () => {
       const id = card.dataset.documentId;
       APP.selectedDocument = id;
-
-      document.querySelectorAll(".document-card, .recently-card").forEach((item) => {
-        item.classList.toggle("is-selected", item === card);
-      });
-
-      if (id === "secret-note-download") {
-        downloadSecretNote();
-        return;
-      }
-
-      if (id === "welcome" || id === "personnel" || id === "subject" || id === "subject-file") {
-        openDocument(id);
-      } else {
-        recordRecentlyOpened(id);
-        renderView(APP.currentView);
-      }
+      document.querySelectorAll(".document-card, .recently-card").forEach((item) => item.classList.toggle("is-selected", item === card));
+      if (id === "secret-note-download") { downloadSecretNote(); return; }
+      if (id === "welcome" || id === "personnel" || id === "subject" || id === "subject-file") { openDocument(id); return; }
+      recordRecentlyOpened(id);
+      renderView(APP.currentView);
     });
   });
+  bindDocumentActions();
+  hydrateDocumentMedia(pageContent);
 }
 
 function documentTitle(id) {
+  if (String(id).startsWith("userdoc:")) return userDocumentTitle(String(id).slice(8));
   if (id === "welcome") return `Welcome, ${APP.portal.name}`;
   if (id === "subject-file") return "Subject's Personnel File";
   if (id === "secret-note-download") return SECRET_NOTE_DISPLAY_NAME;
+  if (id === "subject" && APP.portal.name === "Shu") return "Personnel Profile";
   return profileTitle();
 }
 
@@ -333,26 +729,32 @@ function isSendToShuEligible(to = APP.supportRecipient) {
     && String(to || "").trim().toLowerCase() === SHU_EASTER_EGG_ADDRESS;
 }
 
+function getFonziMessagesToShu() {
+  const state = loadProgress(FONZI_CODE);
+  return (Array.isArray(state?.supportSent) ? state.supportSent : [])
+    .filter((item) => item.subject === "Send to Shu")
+    .map((item) => ({ ...item, inboxType: "received", from: "Fonzi", subject: "Found you", unread: !APP.readReceivedMessageIds.includes(item.id) }));
+}
+
 function supportInboxItems() {
-  return [...APP.supportReplies].sort((a, b) => b.createdAt - a.createdAt);
+  const incoming = APP.portal.name === "Shu" ? getFonziMessagesToShu() : [];
+  return [...APP.supportReplies.map((item) => ({ ...item, inboxType: "reply" })), ...incoming]
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 function supportInboxMarkup() {
-  const replies = supportInboxItems();
-  if (!replies.length) {
-    return `<div class="support-empty">No reply yet. Send a message to start</div>`;
-  }
+  const items = supportInboxItems();
+  if (!items.length) return `<div class="support-empty">${APP.portal.name === "Shu" ? "No messages yet" : "No reply yet. Send a message to start"}</div>`;
+  return `<div class="support-list">${items.map((item) => {
+    if (item.inboxType === "received") {
+      return `<button class="support-list-item ${item.unread ? "is-unread" : ""}" type="button" data-support-received="${escapeHtml(item.id)}"><span class="support-list-subject">${escapeHtml(item.subject)}</span><span class="support-list-sender">From: Fonzi</span>${item.unread ? '<span class="support-unread-dot" aria-label="New message"></span>' : ""}</button>`;
+    }
+    return `<button class="support-list-item ${item.unread ? "is-unread" : ""}" type="button" data-support-reply="${escapeHtml(item.id)}"><span class="support-list-subject">${escapeHtml(item.subject)}</span>${item.unread ? '<span class="support-unread-dot" aria-label="New reply"></span>' : ""}</button>`;
+  }).join("")}</div>`;
+}
 
-  return `
-    <div class="support-list">
-      ${replies.map((item) => `
-        <button class="support-list-item ${item.unread ? "is-unread" : ""}" type="button" data-support-reply="${item.id}">
-          <span class="support-list-subject">${item.subject}</span>
-          ${item.unread ? '<span class="support-unread-dot" aria-label="New reply"></span>' : ""}
-        </button>
-      `).join("")}
-    </div>
-  `;
+function supportReceivedDetailMarkup(item) {
+  return `<section class="support-reply-fullscreen fade-in"><div class="support-reply-head"><button class="support-back-button" type="button" data-support-action="inbox" aria-label="Back to inbox">←</button><h2>INBOX MESSAGE</h2></div><div class="support-reply-panel"><div class="support-message-meta"><span>From:</span><strong>Fonzi</strong></div><div class="support-message-meta"><span>To:</span><strong>${escapeHtml(SHU_EASTER_EGG_ADDRESS)}</strong></div><div class="support-message-meta"><span>Subject:</span><strong>Found you</strong></div><div class="support-message-body support-reply-body">${escapeHtml(item.body)}</div></div></section>`;
 }
 
 function supportMessageMarkup(item) {
@@ -403,6 +805,9 @@ function escapeHtml(value) {
 }
 
 function supportComposeMarkup() {
+  if (APP.portal.name === "Shu") {
+    return `<section class="support-compose fade-in"><div class="support-compose-head"><button class="support-back-button" type="button" data-support-action="inbox" aria-label="Back to inbox">←</button><h2>SEND</h2></div><form id="support-form" class="support-form shu-support-form" novalidate><div class="support-field support-field--to"><label for="support-to">To:</label><input id="support-to" name="to" type="text" autocomplete="off" spellcheck="false" value="" /></div><div class="support-field support-field--subject"><label for="support-subject">Subject:</label><input id="support-subject" name="subject" type="text" autocomplete="off" value="" /></div><div class="support-message-area"><textarea id="support-manual-body" name="message" class="support-manual-body" placeholder="" rows="12"></textarea></div><div class="support-compose-bottom shu-support-compose-bottom"><div class="support-send-area"><div id="support-form-status" class="support-form-status" aria-live="polite"></div><button class="support-send-button" type="submit">SEND</button></div></div></form></section>`;
+  }
   const sendToShuAvailable = isSendToShuEligible(APP.supportRecipient);
   if (APP.supportSelectedSubject === "Send to Shu" && !sendToShuAvailable) {
     APP.supportSelectedSubject = null;
@@ -463,17 +868,19 @@ function supportComposeMarkup() {
 function supportViewMarkup() {
   if (APP.supportView === "compose") return supportComposeMarkup();
 
+  if (APP.supportView.startsWith("received:")) {
+    const id = APP.supportView.slice(9);
+    const item = getFonziMessagesToShu().find((message) => message.id === id);
+    if (!item) { APP.supportView = "inbox"; return supportInboxPageMarkup(); }
+    return supportReceivedDetailMarkup(item);
+  }
   if (APP.supportView.startsWith("reply:")) {
     const id = APP.supportView.slice(6);
     const item = APP.supportReplies.find((reply) => reply.id === id);
-    if (!item) {
-      APP.supportView = "inbox";
-      return supportInboxPageMarkup();
-    }
+    if (!item) { APP.supportView = "inbox"; return supportInboxPageMarkup(); }
     item.unread = false;
     return supportReplyDetailMarkup(item);
   }
-
   return supportInboxPageMarkup();
 }
 
@@ -497,10 +904,8 @@ function bindSupport() {
     button.addEventListener("click", () => {
       APP.supportView = button.dataset.supportAction;
       if (APP.supportView === "compose") {
-        // Start every new compose session with no template selected.
         APP.supportSelectedSubject = null;
-        // The support address is remembered only after the first message is sent.
-        APP.supportRecipient = APP.supportSent.length ? SUPPORT_ADDRESS : "";
+        APP.supportRecipient = APP.portal.name === "Fonzi" && APP.supportSent.length ? SUPPORT_ADDRESS : "";
         saveSession();
       }
       renderView("support");
@@ -528,8 +933,40 @@ function bindSupport() {
     });
   });
 
+  document.querySelectorAll("[data-support-received]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const id = button.dataset.supportReceived;
+      if (!getFonziMessagesToShu().some((item) => item.id === id)) return;
+      if (!APP.readReceivedMessageIds.includes(id)) APP.readReceivedMessageIds.push(id);
+      APP.supportView = `received:${id}`;
+      saveSession();
+      renderView("support");
+    });
+  });
+
   const form = document.getElementById("support-form");
   if (!form) return;
+  if (APP.portal.name === "Shu") {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const to = form.elements.to.value.trim();
+      const subject = form.elements.subject.value.trim();
+      const body = form.elements.message.value.trim();
+      const status = document.getElementById("support-form-status");
+      if (!to || !subject || !body) {
+        status.textContent = "Complete the message before sending.";
+        status.className = "support-form-status is-error";
+        return;
+      }
+      APP.supportSent.unshift({ id: makeLocalId("shu-sent"), to, subject, body, createdAt: Date.now() });
+      saveSession();
+      status.textContent = "Sent!";
+      status.className = "support-form-status is-success";
+      showToast("Message sent", "Your message has been saved to the outbox.");
+      window.setTimeout(() => { APP.supportView = "inbox"; renderView("support"); }, 500);
+    });
+    return;
+  }
 
   const recipientInput = form.elements.to;
   recipientInput.addEventListener("input", () => {
@@ -781,11 +1218,11 @@ function completedMissionMarkup() {
 function missionBodyMarkup(body) {
   return String(body || "").split("\n").map((line) => {
     const trimmed = line.trim();
-    if (/^(objective|briefing|tip)$/i.test(trimmed)) {
+    if (/^(objective|briefing|hint)$/i.test(trimmed)) {
       return `<strong>${escapeHtml(trimmed)}</strong>`;
     }
-    if (/^tip:\s*/i.test(trimmed)) {
-      return `<strong>Tip:</strong> ${escapeHtml(trimmed.replace(/^tip:\s*/i, ""))}`;
+    if (/^hint:\s*/i.test(trimmed)) {
+      return `<strong>Hint:</strong> ${escapeHtml(trimmed.replace(/^hint:\s*/i, ""))}`;
     }
     return escapeHtml(line);
   }).join("<br>");
@@ -813,6 +1250,7 @@ function updateMissionIndicators() {
 }
 
 function addMission(mission) {
+  if (APP.activeCode !== FONZI_CODE) return false;
   if (APP.missions.some((item) => item.id === mission.id) || APP.completedMissions.some((item) => item.id === mission.id)) return false;
   APP.missions.unshift({ ...mission, unread: true, createdAt: mission.createdAt || Date.now() });
   APP.missionUnread = true;
@@ -857,6 +1295,7 @@ function completeMission(id, { notify = true } = {}) {
 }
 
 function scheduleMission(mission, dueAt = Date.now() + 5000) {
+  if (APP.activeCode !== FONZI_CODE) return;
   const scheduledForCode = APP.activeCode;
   if (
     APP.missions.some((item) => item.id === mission.id) ||
@@ -903,14 +1342,14 @@ function applyMissionThreeTip(mission) {
     return;
   }
 
-  current.body += "\n\nTip: Ask for clue(s) through an email to the designated support personnel.";
+  current.body += "\n\nHint: Ask for clue(s) through an email to the designated support personnel.";
   current.tipAdded = true;
   current.tipDueAt = null;
   saveSession();
   if (APP.currentView === "mission" && document.querySelector(".mission-detail")) {
     renderView("mission", current.id);
   }
-  showToast("Mission updated", "A new tip has been added to Mission 3.", () => openMissionFromNotification(current.id));
+  showToast("Mission updated", "A new hint has been added to Mission 3.", () => openMissionFromNotification(current.id));
 }
 
 function scheduleMissionThreeTipUpdate(mission) {
@@ -947,7 +1386,7 @@ function issueMissionThree() {
     id: "mission-subject-vault-download",
     title: "Mission 3",
     body: `Objective\nFind a way to log in to the subject's personal vault and download the secret note.\n\nBriefing\nAccess the subject's personal vault using the appropriate credentials. Once inside, locate the designated secret-note file and download it. Both vault access and a successful file download are required to complete this mission.`,
-    tipDueAt: supportAlreadySent ? null : Date.now() + 5 * 60 * 1000,
+    tipDueAt: supportAlreadySent ? null : Date.now() + 60 * 1000,
     tipSuppressed: supportAlreadySent,
     tipAdded: false,
   };
@@ -1001,7 +1440,7 @@ function checkMissionThreeCompletion() {
     return;
   }
 
-  if (completeSavedFonziMissionThree()) {
+  if (completeSavedFonziMissionThree() && APP.activeCode !== SUBJECT_CODE) {
     showToast("Mission completed", "Mission 3 has been completed. Both required conditions have been met.");
   }
 }
@@ -1098,6 +1537,8 @@ function buildState() {
     pendingMissions: APP.pendingMissions,
     subjectFileReleased: APP.subjectFileReleased,
     subjectFileOpened: APP.subjectFileOpened,
+    userDocuments: APP.userDocuments,
+    readReceivedMessageIds: APP.readReceivedMessageIds,
   };
 }
 
@@ -1119,8 +1560,32 @@ function applyState(state, { restoreView = true } = {}) {
   APP.pendingMissions = Array.isArray(state.pendingMissions) ? state.pendingMissions : [];
   APP.subjectFileReleased = Boolean(state.subjectFileReleased);
   APP.subjectFileOpened = Boolean(state.subjectFileOpened);
+  APP.userDocuments = Array.isArray(state.userDocuments) ? state.userDocuments : [];
+  APP.readReceivedMessageIds = Array.isArray(state.readReceivedMessageIds) ? state.readReceivedMessageIds : [];
   APP.openDocumentId = null;
   APP.supportView = "inbox";
+  APP.documentSubview = "list";
+  APP.documentMenuOpen = false;
+  APP.editingDocumentId = null;
+  APP.draftCoverId = null;
+  APP.vaultUnlocked = false;
+
+  if (APP.activeCode === FONZI_CODE) {
+    [...APP.missions, ...APP.completedMissions].forEach((mission) => {
+      mission.body = String(mission.body || "").replace(/\bTip:/g, "Hint:").replace(/^Tip$/gm, "Hint");
+      if (mission.id === "mission-subject-vault-download" && !mission.tipAdded && !mission.tipSuppressed && mission.tipDueAt) {
+        const oneMinuteDeadline = Number(mission.createdAt || mission.tipDueAt - 5 * 60 * 1000) + 60 * 1000;
+        mission.tipDueAt = Math.min(Number(mission.tipDueAt), oneMinuteDeadline);
+      }
+    });
+  }
+  if (APP.activeCode === SUBJECT_CODE) {
+    APP.missions = [];
+    APP.completedMissions = [];
+    APP.pendingMissions = [];
+    APP.missionUnread = false;
+    APP.supportRecipient = "";
+  }
 
   // Migrate v17's automatically issued placeholder mission: it should only exist
   // once the First Contact reply has actually been opened.
@@ -1172,42 +1637,53 @@ function restoreSession() {
 }
 
 function renderView(view, missionId = null) {
+  if (view === "mission" && APP.portal.name === "Shu") view = "home";
   APP.currentView = view;
   setActiveNavigation(view);
+  syncPortalNavigation();
   updateMissionIndicators();
 
-  const profile = profileId();
-
   if (view === "home") {
+    const plus = documentPlusButtonMarkup();
     pageContent.innerHTML = `
       <section class="home-page fade-in">
         <h1 class="page-title">Recently</h1>
-        <section class="recently" aria-label="Recently opened documents">
-          ${renderRecently()}
-        </section>
-
+        <section class="recently" aria-label="Recently opened documents">${renderRecently()}</section>
         <section class="documents-section" aria-label="Documents">
-          <h2 class="page-title">Document</h2>
+          <div class="document-section-heading"><h2 class="page-title">Document</h2>${plus}</div>
+          ${documentQuickMenuMarkup()}
           ${documentsMarkup()}
         </section>
-      </section>
-    `;
+      </section>`;
     bindDocumentCards();
     return;
   }
 
   if (view === "document") {
-    pageContent.innerHTML = `
-      <section class="document-page fade-in">
-        <h1 class="page-title">Document</h1>
-        <div class="documents-grid documents-grid--document-page">
-          ${documentCard("welcome", `Welcome, ${APP.portal.name}`)}
-          ${documentCard(profile, profileTitle())}
-          ${APP.portal.name === "Fonzi" && APP.subjectFileReleased ? documentCard("subject-file", "Subject's Personnel File") : ""}
-          ${APP.portal.name === "Shu" && isMissionThreeReleased() ? documentCard("secret-note-download", SECRET_NOTE_DISPLAY_NAME) : ""}
-        </div>
-      </section>
-    `;
+    if (APP.portal.name === "Shu" && APP.documentSubview === "composer") {
+      pageContent.innerHTML = newDocumentComposerMarkup();
+      bindDocumentActions();
+      hydrateDocumentMedia(pageContent);
+      return;
+    }
+    if (APP.portal.name === "Shu" && APP.documentSubview.startsWith("view:")) {
+      const doc = userDocumentById(APP.documentSubview.slice(5));
+      if (!doc) APP.documentSubview = "list";
+      else {
+        pageContent.innerHTML = userDocumentDetailMarkup(doc);
+        bindDocumentActions();
+        hydrateDocumentMedia(pageContent);
+        return;
+      }
+    }
+    if (APP.portal.name === "Shu" && (APP.documentSubview === "vault" || APP.documentSubview === "vault-open")) {
+      pageContent.innerHTML = APP.documentSubview === "vault" ? protectedVaultMarkup() : protectedVaultMarkup();
+      bindDocumentActions();
+      hydrateDocumentMedia(pageContent);
+      return;
+    }
+    const heading = APP.portal.name === "Shu" ? `<div class="document-section-heading"><h1 class="page-title">Document</h1>${documentPlusButtonMarkup()}</div>${documentQuickMenuMarkup()}` : `<h1 class="page-title">Document</h1>`;
+    pageContent.innerHTML = `<section class="document-page fade-in">${heading}<div class="documents-grid documents-grid--document-page">${APP.portal.name === "Shu" ? shuDocumentCardsMarkup() : fonziDocumentCardsMarkup()}</div></section>`;
     bindDocumentCards();
     return;
   }
@@ -1274,10 +1750,16 @@ function openDocument(documentId) {
     downloadName = `Welcome, ${APP.portal.name}.pdf`;
     downloadHref = "welcome-note.pdf";
   } else if (documentId === profileId()) {
-    title = profileTitle();
-    source = "personnel-profile.pdf#page=1&zoom=page-fit";
-    downloadName = "Personnel Profile.pdf";
-    downloadHref = "personnel-profile-download.pdf";
+    title = APP.portal.name === "Shu" ? "Personnel Profile" : profileTitle();
+    if (APP.portal.name === "Shu") {
+      source = "subject-personnel-file.pdf#page=1&zoom=page-fit";
+      downloadName = "Personnel Profile.pdf";
+      downloadHref = "subject-personnel-file.pdf";
+    } else {
+      source = "personnel-profile.pdf#page=1&zoom=page-fit";
+      downloadName = "Personnel Profile.pdf";
+      downloadHref = "personnel-profile-download.pdf";
+    }
   } else if (documentId === "subject-file" && APP.portal.name === "Fonzi" && APP.subjectFileReleased) {
     title = "Subject's Personnel File";
     source = "subject-personnel-file.pdf#page=1&zoom=page-fit";
@@ -1292,7 +1774,7 @@ function openDocument(documentId) {
     scheduleMission({
       id: "mission-welcome",
       title: "Mission 1",
-      body: `Objective\nFind a way to contact the designated support personnel.\n\nBriefing\nThe vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.\n\nOnce your message has been sent, remain available for a response. Further instructions will be provided through the vault.\n\nTip: Remember the email address that sent you the Offer of Employment together with your Personnel File.`,
+      body: `Objective\nFind a way to contact the designated support personnel.\n\nBriefing\nThe vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.\n\nOnce your message has been sent, remain available for a response. Further instructions will be provided through the vault.\n\nHint: Remember the email address that sent you the Offer of Employment together with your Personnel File.`,
     }, Date.now() + 5000);
   }
   APP.openDocumentId = documentId;
@@ -1389,7 +1871,15 @@ securityForm.addEventListener("submit", (event) => {
     APP.subjectFileReleased = false;
     APP.subjectFileOpened = false;
     APP.openDocumentId = null;
+    APP.userDocuments = [];
+    APP.readReceivedMessageIds = [];
+    APP.documentSubview = "list";
+    APP.documentMenuOpen = false;
+    APP.editingDocumentId = null;
+    APP.draftCoverId = null;
+    APP.vaultUnlocked = false;
   }
+  syncPortalNavigation();
   saveSession();
 
   securityStatus.textContent = "Authorized";
