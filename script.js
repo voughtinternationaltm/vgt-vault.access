@@ -496,8 +496,12 @@ function bindSupport() {
   document.querySelectorAll("[data-support-action]").forEach((button) => {
     button.addEventListener("click", () => {
       APP.supportView = button.dataset.supportAction;
-      if (APP.supportView === "compose" && !APP.supportSelectedSubject) {
+      if (APP.supportView === "compose") {
+        // Start every new compose session with no template selected.
         APP.supportSelectedSubject = null;
+        // The support address is remembered only after the first message is sent.
+        APP.supportRecipient = APP.supportSent.length ? SUPPORT_ADDRESS : "";
+        saveSession();
       }
       renderView("support");
     });
@@ -577,7 +581,10 @@ function bindSupport() {
       createdAt: Date.now(),
     };
     APP.supportSent.unshift(sent);
-    APP.supportRecipient = to;
+    // After the first successful send, keep the official support address as the
+    // default recipient. A one-off Send to Shu address must never replace it.
+    APP.supportRecipient = SUPPORT_ADDRESS;
+    saveSession();
     status.textContent = "Sent!";
     status.className = "support-form-status is-success";
     if (subject === "Send to Shu") {
@@ -1285,7 +1292,7 @@ function openDocument(documentId) {
     scheduleMission({
       id: "mission-welcome",
       title: "Mission 1",
-      body: `Objective\nFind a way to contact the designated support personnel.\n\nBriefing\nThe vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.\n\nOnce your message has been sent, remain available for a response. Further instructions will be provided through the vault.`,
+      body: `Objective\nFind a way to contact the designated support personnel.\n\nBriefing\nThe vault does not provide an obvious contact route. Review the available sections, locate an authorized communication channel, and establish contact with the person responsible for support.\n\nOnce your message has been sent, remain available for a response. Further instructions will be provided through the vault.\n\nTip: Remember the email address that sent you the Offer of Employment together with your Personnel File.`,
     }, Date.now() + 5000);
   }
   APP.openDocumentId = documentId;
