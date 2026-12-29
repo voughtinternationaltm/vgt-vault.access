@@ -2185,76 +2185,286 @@ body.document-modal-open {
   display: none !important;
 }
 
-/* v24: the protected note is represented only inside Shu's Protected Vault. */
+/* Protected Vault secret-note preview: a restrained Vought archive dossier. */
 .protected-secret-note {
+  position: relative;
+  isolation: isolate;
+  display: block;
   width: min(100%, 760px);
-  min-height: 245px;
-  display: grid;
-  grid-template-columns: 1fr;
-  align-content: center;
-  justify-items: center;
-  gap: 17px;
   margin: 30px 0 0;
-  padding: 34px 30px;
-  border: 1px solid #777;
-  border-radius: 2px;
-  background: #777;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #a4a4a4;
+  border-radius: 5px;
+  background: linear-gradient(145deg, #8c8c8c 0%, #777 48%, #686868 100%);
   color: #171717;
   cursor: pointer;
-  text-align: center;
-  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+  text-align: left;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .22), 0 2px 5px rgba(0, 0, 0, .18);
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.protected-secret-note::before,
+.protected-secret-note::after {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+}
+
+.protected-secret-note::before {
+  inset: 0;
+  opacity: .2;
+  background-image: repeating-linear-gradient(0deg, transparent 0, transparent 3px, rgba(255,255,255,.08) 4px, transparent 5px);
+}
+
+.protected-secret-note::after {
+  inset: 9px;
+  border: 1px solid rgba(25, 25, 25, .22);
+  border-radius: 2px;
 }
 
 .protected-secret-note:hover {
-  background: #858585;
-  border-color: #aaa;
-  transform: translateY(-2px);
+  border-color: #c0c0c0;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, .3), 0 3px 8px rgba(0, 0, 0, .2);
+  transform: translateY(-3px);
+}
+
+.protected-secret-note:active {
+  transform: translateY(-1px);
+}
+
+.protected-secret-note-inner {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: clamp(22px, 4vw, 38px);
+}
+
+.protected-secret-note-topline,
+.protected-secret-note-message-label,
+.protected-secret-note-message-foot,
+.protected-secret-note-file-row,
+.protected-secret-note-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.protected-secret-note-topline {
+  min-height: 25px;
+  margin: 0 0 15px;
+  padding: 0 1px 11px;
+  border-bottom: 1px solid rgba(28, 28, 28, .36);
 }
 
 .protected-secret-note-kicker,
-.protected-secret-note-action {
-  color: #292929;
+.protected-secret-note-seal,
+.protected-secret-note-cover-mark,
+.protected-secret-note-message-label,
+.protected-secret-note-message-foot,
+.protected-secret-note-file-label,
+.protected-secret-note-restriction {
   font-family: Arial, sans-serif;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 9px;
+  font-weight: 700;
   letter-spacing: .2em;
 }
+
+.protected-secret-note-kicker { color: #292929; }
+
+.protected-secret-note-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #303030;
+  white-space: nowrap;
+}
+
+.protected-secret-note-seal i,
+.protected-secret-note-message-label i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: #4b4b4b;
+  box-shadow: 0 0 0 2px rgba(35,35,35,.1);
+}
+
+.protected-secret-note-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 2.5vw, 24px);
+  min-height: 112px;
+  margin-bottom: 16px;
+  padding: 16px 24px;
+  border: 1px solid rgba(25, 25, 25, .35);
+  background: linear-gradient(115deg, rgba(238,238,238,.38), rgba(255,255,255,.12) 48%, rgba(37,37,37,.08));
+  color: #202020;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -1px 0 rgba(0,0,0,.08);
+}
+
+.protected-secret-note-logo-mark {
+  display: block;
+  width: clamp(60px, 9vw, 82px);
+  height: auto;
+  flex: 0 0 auto;
+}
+
+.protected-secret-note-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: #202020;
+  line-height: 1;
+  text-align: left;
+}
+
+.protected-secret-note-wordmark strong {
+  font-family: Arial, sans-serif;
+  font-size: clamp(28px, 4.1vw, 42px);
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.protected-secret-note-wordmark small {
+  margin-top: 7px;
+  padding-left: 4px;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .32em;
+}
+
+.protected-secret-note-cover-mark {
+  position: absolute;
+  right: 13px;
+  bottom: 10px;
+  color: rgba(32,32,32,.62);
+  font-size: 7px;
+  letter-spacing: .16em;
+}
+
+.protected-secret-note-message {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 17px;
+  padding: clamp(22px, 3.5vw, 34px) clamp(14px, 3vw, 26px) 18px;
+  border: 1px solid rgba(24,24,24,.36);
+  background: linear-gradient(135deg, rgba(238,238,238,.25), rgba(45,45,45,.09));
+  box-shadow: inset 0 0 0 5px rgba(255,255,255,.055);
+}
+
+.protected-secret-note-message-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: rgba(27,27,27,.72);
+  font-size: 8px;
+  letter-spacing: .24em;
+}
+
+.protected-secret-note-message-label i { width: 4px; height: 4px; }
 
 .protected-secret-note-preview {
   display: block;
   max-width: 100%;
-  color: #111;
+  color: #151515;
   font-family: "Courier New", monospace;
-  font-size: clamp(21px, 3vw, 34px);
+  font-size: clamp(22px, 3.25vw, 36px);
   font-weight: 700;
-  letter-spacing: .08em;
-  line-height: 1.5;
+  letter-spacing: .1em;
+  line-height: 1.55;
+  text-align: center;
   overflow-wrap: anywhere;
-  text-shadow: 0 1px 0 rgba(255,255,255,.16);
+  text-shadow: 0 1px 0 rgba(255,255,255,.22);
+}
+
+.protected-secret-note-message-foot {
+  width: 100%;
+  padding-top: 11px;
+  border-top: 1px solid rgba(25,25,25,.25);
+  color: rgba(29,29,29,.68);
+  font-size: 7px;
+  letter-spacing: .18em;
+}
+
+.protected-secret-note-file-row {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 0 2px 14px;
+  border-bottom: 1px solid rgba(25,25,25,.3);
+}
+
+.protected-secret-note-file-label {
+  color: rgba(29,29,29,.66);
+  font-size: 7px;
 }
 
 .protected-secret-note-title {
-  color: #262626;
-  font-family: Arial, sans-serif;
-  font-size: 12px;
+  max-width: 100%;
+  color: #202020;
+  font-family: "Courier New", monospace;
+  font-size: clamp(10px, 1.15vw, 13px);
   font-weight: 700;
-  letter-spacing: .24em;
+  letter-spacing: .045em;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-.protected-vault-unlock {
-  grid-column: 1 / -1;
-  justify-self: center;
-  min-width: 130px;
-  min-height: 38px;
-  margin-top: 8px;
-  border: 1px solid #777;
-  background: transparent;
-  color: #ccc;
-  letter-spacing: .14em;
-  cursor: pointer;
+.protected-secret-note-action-row {
+  padding: 15px 2px 0;
 }
 
-.protected-vault-unlock:hover {
-  background: #242424;
-  border-color: #aaa;
+.protected-secret-note-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #191919;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .19em;
+}
+
+.protected-secret-note-action b {
+  font-size: 15px;
+  line-height: .8;
+  transition: transform 180ms ease;
+}
+
+.protected-secret-note:hover .protected-secret-note-action b { transform: translate(2px, -2px); }
+
+.protected-secret-note-restriction {
+  color: rgba(29,29,29,.62);
+  font-size: 7px;
+  letter-spacing: .16em;
+}
+
+@media (max-width: 520px) {
+  .protected-secret-note-inner { padding: 21px 18px; }
+  .protected-secret-note-topline { align-items: flex-start; flex-wrap: wrap; }
+  .protected-secret-note-kicker,
+  .protected-secret-note-seal { font-size: 7px; letter-spacing: .13em; }
+  .protected-secret-note-cover { min-height: 88px; padding: 13px 12px 19px; }
+  .protected-secret-note-logo-mark { width: 48px; }
+  .protected-secret-note-wordmark strong { font-size: 24px; }
+  .protected-secret-note-wordmark small { font-size: 7px; }
+  .protected-secret-note-cover-mark { right: 8px; bottom: 6px; font-size: 6px; }
+  .protected-secret-note-message { gap: 14px; padding: 22px 12px 15px; }
+  .protected-secret-note-preview { font-size: clamp(17px, 5vw, 24px); letter-spacing: .055em; }
+  .protected-secret-note-message-foot { font-size: 6px; }
+  .protected-secret-note-action-row { align-items: flex-start; flex-direction: column; gap: 9px; }
+  .protected-secret-note-action { font-size: 8px; letter-spacing: .12em; }
+  .protected-secret-note-restriction { font-size: 6px; }
 }
