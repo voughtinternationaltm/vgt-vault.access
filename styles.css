@@ -1733,12 +1733,22 @@ body.document-modal-open {
   transform: rotate(90deg);
 }
 
+.document-plus-button.is-open {
+  background: #292929;
+  transform: rotate(45deg);
+}
+
 .document-quick-menu {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
   margin: 12px 0 20px;
-  animation: toast-in 180ms ease both;
+  animation: document-menu-in 130ms ease-out both;
+}
+
+@keyframes document-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .document-quick-menu button {
